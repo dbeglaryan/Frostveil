@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sources that are locked, damaged, empty or in an unknown format are listed on screen and under `collection_issues` in the manifest
 - One bad value no longer hides the rest of a table
 - Firefox profiles are found whatever their folder is called
+- Firefox bookmarks are read from the bookmark table, not the history table, so visited pages are no longer reported as bookmarks and tags are not counted twice
+- Firefox downloads are read from the modern annotation store in places.sqlite, with the right dates
+- A Chrome download through several redirects is one record showing the file's real source, not one record per hop
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run

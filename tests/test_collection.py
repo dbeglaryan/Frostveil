@@ -50,9 +50,14 @@ def firefox_profile(base, name, urls=("https://one.example/",)):
     folder = base / name
     folder.mkdir(parents=True)
     con = sqlite3.connect(folder / "places.sqlite")
-    con.execute("CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER)")
-    con.executemany("INSERT INTO moz_places(url,title,visit_count,last_visit_date) VALUES (?,'t',1,1790000000000000)",
-                    [(u,) for u in urls])
+    con.executescript("""
+        CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER);
+        CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT, dateAdded INTEGER, guid TEXT);
+    """)
+    con.executemany("INSERT INTO moz_places(id,url,title,visit_count,last_visit_date) VALUES (?,?,'t',1,1790000000000000)",
+                    [(i + 1, u) for i, u in enumerate(urls)])
+    # one real bookmark per profile, so profile discovery through bookmarks still works
+    con.execute("INSERT INTO moz_bookmarks(id,type,fk,parent,title,dateAdded,guid) VALUES (1,1,1,2,'B',1790000000000000,'b1__________')")
     con.commit()
     con.close()
     return folder
