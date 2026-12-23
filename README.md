@@ -29,6 +29,8 @@ the parts you need are listed as reliable here.
 - Firefox bookmarks and downloads, Chromium sessions, media history, HSTS,
   extensions, preferences and Top Sites are read from the correct tables and formats.
 - The browser cache reader no longer invents visits from links inside cached pages.
+- Chromium LocalStorage is read with a real LevelDB reader (log + Snappy tables);
+  Firefox LocalStorage is read from both the old and the modern stores.
 - The threat scan no longer flags ordinary sites, and night activity uses local time.
 - Reports and exports (HTML, PDF, Markdown, STIX, CASE, Elasticsearch, bodyfile):
   valid timestamps, stable record ids, no leaked passwords or cookie values, and a
@@ -37,8 +39,8 @@ the parts you need are listed as reliable here.
   text, hides secrets until clicked, and says "not checked" instead of a green zero.
 
 **Known faults, not yet fixed:**
-- LocalStorage `.ldb` table files are still read heuristically, and the Firefox
-  cache2 metadata offset is approximate. Treat their output as a lead, not as fact.
+- The Firefox cache2 metadata offset is approximate (the per-chunk hash region is
+  not accounted for), so its dates and sizes may be off. Treat them as a lead.
 - WAL/journal carving finds URL strings but cannot prove a row was deleted; carved
   rows are labelled as possibly live, and must be confirmed against the live tables.
 - Password decryption has not been independently reviewed. Do not present

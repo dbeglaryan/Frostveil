@@ -1,13 +1,17 @@
 """
-Frostveil LocalStorage Extraction — parse Chromium LevelDB and Firefox webappsstore.
+Frostveil LocalStorage extraction — Chromium LevelDB and the Firefox stores.
 
-LevelDB is a key-value store used by Chromium for LocalStorage, IndexedDB metadata,
-and extension state. This module implements a pure-Python LevelDB log/table reader
-without requiring the leveldb library.
+Chromium keeps LocalStorage in a LevelDB folder; this module reads it with the
+pure-Python reader in modules/leveldb.py, decoding the one-byte encoding marker
+on each key and value. Firefox is read from the old webappsstore.sqlite and the
+newer per-origin data.sqlite stores.
 """
-import struct, json
+import json
+import struct
 from pathlib import Path
-from . import utils
+
+from . import leveldb, utils
+
 
 def extract(browser, path: Path, meta):
     rows = []
@@ -16,188 +20,73 @@ def extract(browser, path: Path, meta):
         _extract_chromium_indexeddb_meta(browser, path, meta, rows)
     elif browser == "firefox":
         _extract_firefox_webappsstore(path, meta, rows)
+        _extract_firefox_modern_localstorage(path, meta, rows)
     return rows
 
+
 # ---------------------------------------------------------------------------
-# LevelDB .log and .ldb/.sst reader (pure Python)
+# Chromium LocalStorage (LevelDB)
 # ---------------------------------------------------------------------------
+def _ls_decode(b: bytes) -> str:
+    """Decode a LocalStorage key or value. Byte 0 is the encoding marker."""
+    if not b:
+        return ""
+    marker, body = b[0], b[1:]
+    if marker == 0:          # UTF-16-LE
+        return body.decode("utf-16-le", "replace")
+    if marker == 1:          # Latin-1 / ISO-8859-1
+        return body.decode("latin-1", "replace")
+    return b.decode("utf-8", "replace")  # unmarked: read the whole thing
 
-def _parse_leveldb_log(log_path: Path) -> list:
-    """
-    Parse a LevelDB .log (write-ahead log) file.
-    Format: sequence of blocks (32KB each), each containing records.
-    Record: checksum(4) + length(2) + type(1) + data(length)
-    """
-    entries = []
-    try:
-        data = log_path.read_bytes()
-        pos = 0
-        BLOCK_SIZE = 32768
-        while pos < len(data):
-            # Read record header
-            if pos + 7 > len(data):
-                break
-            _crc = struct.unpack_from("<I", data, pos)[0]
-            length = struct.unpack_from("<H", data, pos + 4)[0]
-            rtype = data[pos + 6]
-            pos += 7
-            if pos + length > len(data):
-                break
-            payload = data[pos:pos + length]
-            pos += length
-
-            # Type 1 = full record, contains batch of puts/deletes
-            if rtype in (1, 2, 3, 4) and len(payload) > 12:
-                _parse_write_batch(payload, entries)
-
-            # Align to block boundary for type 4 (last fragment)
-            if rtype == 4 or rtype == 1:
-                pass  # Continue
-    except Exception:
-        pass
-    return entries
-
-def _parse_write_batch(batch_data: bytes, entries: list):
-    """Parse a LevelDB WriteBatch to extract key-value pairs."""
-    try:
-        if len(batch_data) < 12:
-            return
-        _seq = struct.unpack_from("<Q", batch_data, 0)[0]
-        count = struct.unpack_from("<I", batch_data, 8)[0]
-        pos = 12
-        for _ in range(min(count, 10000)):  # Safety limit
-            if pos >= len(batch_data):
-                break
-            op_type = batch_data[pos]
-            pos += 1
-            if op_type == 1:  # Put
-                if pos + 4 > len(batch_data):
-                    break
-                key_len, pos = _read_varint(batch_data, pos)
-                if key_len is None or pos + key_len > len(batch_data):
-                    break
-                key = batch_data[pos:pos + key_len]
-                pos += key_len
-
-                val_len, pos = _read_varint(batch_data, pos)
-                if val_len is None or pos + val_len > len(batch_data):
-                    break
-                value = batch_data[pos:pos + val_len]
-                pos += val_len
-
-                try:
-                    k = key.decode("utf-8", errors="replace")
-                    v = value.decode("utf-8", errors="replace")
-                    entries.append((k, v))
-                except Exception:
-                    pass
-            elif op_type == 0:  # Delete
-                key_len, pos = _read_varint(batch_data, pos)
-                if key_len is None or pos + key_len > len(batch_data):
-                    break
-                pos += key_len
-            else:
-                break  # Unknown op
-    except Exception:
-        pass
-
-def _read_varint(data: bytes, pos: int):
-    """Read a LevelDB-style varint."""
-    result = 0
-    shift = 0
-    while pos < len(data):
-        byte = data[pos]
-        pos += 1
-        result |= (byte & 0x7F) << shift
-        if (byte & 0x80) == 0:
-            return result, pos
-        shift += 7
-        if shift > 35:
-            return None, pos
-    return None, pos
-
-def _parse_ldb_table(table_path: Path) -> list:
-    """
-    Parse a LevelDB .ldb/.sst table file for key-value data.
-    Extracts strings from the data blocks (simplified parser).
-    """
-    entries = []
-    try:
-        data = table_path.read_bytes()
-        if len(data) < 48:
-            return entries
-        # Read footer (last 48 bytes) to find metaindex and index handles
-        footer = data[-48:]
-        # Scan data blocks for readable key-value strings
-        # This is a heuristic extractor — not a full table parser
-        _extract_strings_from_blocks(data, entries)
-    except Exception:
-        pass
-    return entries
-
-def _extract_strings_from_blocks(data: bytes, entries: list):
-    """Heuristic extraction of key-value pairs from LevelDB data blocks."""
-    # Look for URL-like keys followed by values (LocalStorage pattern)
-    # Keys in Chromium LocalStorage have format: _<origin>\x00<key>
-    text = data.decode("utf-8", errors="replace")
-    # Find sequences that look like stored data
-    parts = text.split("\x00")
-    i = 0
-    while i < len(parts) - 1:
-        part = parts[i].strip()
-        if len(part) > 3 and not all(c in "\x00\x01\x02\x03\x04\x05" for c in part):
-            next_part = parts[i + 1].strip() if i + 1 < len(parts) else ""
-            if len(next_part) > 0:
-                entries.append((part[-200:], next_part[:500]))
-        i += 1
 
 def _extract_chromium_localstorage(browser, path, meta, rows):
     ls_dir = path.parent / "Local Storage" / "leveldb"
     if not ls_dir.exists():
         return
 
-    entries = []
-    try:
-        # Parse .log files (most recent data)
-        for log_file in ls_dir.glob("*.log"):
-            entries.extend(_parse_leveldb_log(log_file))
+    # Read each table and log on a safe copy, and merge by sequence number so
+    # the newest write of each key wins and deletions drop out.
+    merged = {}
+    sources = (sorted(ls_dir.glob("*.ldb")) + sorted(ls_dir.glob("*.sst"))
+               + sorted(ls_dir.glob("*.log")))
+    if not sources:
+        return
+    for source in sources:
+        copy = utils.safe_copy(source)
+        if not copy:
+            continue
+        reader = leveldb.read_log if source.suffix == ".log" else leveldb.read_table
+        try:
+            for key, value, deleted, seq in reader(copy):
+                have = merged.get(key)
+                if have is None or seq >= have[0]:
+                    merged[key] = (seq, value, deleted)
+        except (ValueError, OSError, struct.error) as e:
+            utils.record_issue("localstorage", source, e)
 
-        # Parse .ldb table files
-        for ldb_file in ls_dir.glob("*.ldb"):
-            entries.extend(_parse_ldb_table(ldb_file))
+    count = 0
+    for key, (seq, value, deleted) in merged.items():
+        if deleted or not key.startswith(b"_"):   # skip META: / VERSION / deletes
+            continue
+        body = key[1:]
+        if b"\x00" not in body:
+            continue
+        origin_b, script_key_b = body.split(b"\x00", 1)
+        rows.append({
+            **meta, "browser": browser, "artifact": "localstorage",
+            "profile": str(path.parent),
+            "url": origin_b.decode("utf-8", "replace"),
+            "title": _ls_decode(script_key_b),
+            "visit_count": None,
+            "visit_time_utc": None,
+            "extra": json.dumps({"value": _ls_decode(value)[:4000]}),
+        })
+        count += 1
+    utils.log_line(f"LocalStorage: {count} entries from {ls_dir}")
 
-        # Deduplicate and filter meaningful entries
-        seen = set()
-        for key, value in entries:
-            if len(key) < 2 or len(value) < 1:
-                continue
-            sig = f"{key[:100]}:{value[:100]}"
-            if sig in seen:
-                continue
-            seen.add(sig)
-
-            # Extract origin from key if present
-            origin = ""
-            if "_http" in key:
-                origin = key[key.index("_http"):]
-                origin = origin.split("\x00")[0].split("\x01")[0]
-
-            rows.append({
-                **meta, "browser": browser, "artifact": "localstorage",
-                "profile": str(path.parent),
-                "url": origin,
-                "title": key[:200],
-                "visit_count": None,
-                "visit_time_utc": None,
-                "extra": json.dumps({"value": value[:1000]})
-            })
-
-        utils.log_line(f"LocalStorage extracted: {len(rows)} entries from {ls_dir}")
-    except Exception as e:
-        utils.record_issue("localstorage", ls_dir, e)
 
 def _extract_chromium_indexeddb_meta(browser, path, meta, rows):
-    """Extract IndexedDB database metadata (which sites use IndexedDB)."""
+    """Record which origins use IndexedDB and how much space they take."""
     idb_base = path.parent / "IndexedDB"
     if not idb_base.exists():
         return
@@ -206,7 +95,6 @@ def _extract_chromium_indexeddb_meta(browser, path, meta, rows):
             if idb_dir.is_dir():
                 origin = idb_dir.name.replace("_0.indexeddb.leveldb", "")
                 origin = origin.replace("_", "://", 1).replace("_", ".")
-                # Count files and total size
                 total_size = sum(f.stat().st_size for f in idb_dir.rglob("*") if f.is_file())
                 rows.append({
                     **meta, "browser": browser, "artifact": "indexeddb",
@@ -220,6 +108,26 @@ def _extract_chromium_indexeddb_meta(browser, path, meta, rows):
     except Exception as e:
         utils.record_issue("localstorage", path, e)
 
+
+# ---------------------------------------------------------------------------
+# Firefox LocalStorage
+# ---------------------------------------------------------------------------
+def _firefox_origin(origin_key):
+    """Rebuild the origin from Firefox's "<reversed host>.:<scheme>:<port>" key."""
+    if not origin_key:
+        return ""
+    parts = origin_key.split(":")
+    if len(parts) < 2:
+        return origin_key[::-1]
+    host = parts[0][::-1].strip(".")
+    scheme = parts[1]
+    port = parts[2] if len(parts) > 2 else ""
+    origin = f"{scheme}://{host}"
+    if port and port not in ("80", "443"):
+        origin += f":{port}"
+    return origin
+
+
 def _extract_firefox_webappsstore(path, meta, rows):
     if not path.is_dir():
         return
@@ -230,21 +138,79 @@ def _extract_firefox_webappsstore(path, meta, rows):
             continue
         try:
             con = utils.open_copy(tmp)
-            cur = con.cursor()
-            cur.execute("SELECT originAttributes, originKey, scope, key, value FROM webappsstore2")
-            for attrs, origin_key, scope, key, value in cur.fetchall():
-                # Reverse the originKey to get the actual origin
-                origin = origin_key[::-1] if origin_key else ""
+            for attrs, origin_key, scope, key, value in con.execute(
+                    "SELECT originAttributes, originKey, scope, key, value FROM webappsstore2"):
                 rows.append({
                     **meta, "browser": "firefox", "artifact": "localstorage",
                     "profile": str(prof),
-                    "url": origin,
-                    "title": key,
+                    "url": _firefox_origin(origin_key),
+                    "title": key or "",
                     "visit_count": None,
                     "visit_time_utc": None,
-                    "extra": json.dumps({"value": value[:1000], "scope": scope})
+                    "extra": json.dumps({"value": (value or "")[:4000], "scope": scope})
                 })
             con.close()
-            utils.log_line(f"Firefox webappsstore extracted from {ws}")
+            utils.log_line(f"Firefox webappsstore from {ws}")
         except Exception as e:
             utils.record_issue("localstorage", ws, e)
+
+
+def _extract_firefox_modern_localstorage(path, meta, rows):
+    """Read the newer per-origin storage/default/<origin>/ls/data.sqlite stores."""
+    if not path.is_dir():
+        return
+    for prof in utils.firefox_profiles(path):
+        default = prof / "storage" / "default"
+        if not default.is_dir():
+            continue
+        for origin_dir in default.iterdir():
+            data_db = origin_dir / "ls" / "data.sqlite"
+            if not data_db.exists():
+                continue
+            tmp = utils.safe_copy(data_db)
+            if not tmp:
+                continue
+            origin = _firefox_dir_to_origin(origin_dir.name)
+            try:
+                con = utils.open_copy(tmp)
+                cols = {r[1] for r in con.execute("PRAGMA table_info(data)")}
+                comp_col = "compression_type" if "compression_type" in cols else None
+                query = "SELECT key, value" + (", compression_type" if comp_col else "") + " FROM data"
+                for row in con.execute(query):
+                    key, value = row[0], row[1]
+                    comp = row[2] if comp_col else 0
+                    rows.append({
+                        **meta, "browser": "firefox", "artifact": "localstorage",
+                        "profile": str(prof),
+                        "url": origin,
+                        "title": key or "",
+                        "visit_count": None,
+                        "visit_time_utc": None,
+                        "extra": json.dumps({"value": _firefox_value(value, comp)[:4000]})
+                    })
+                con.close()
+            except Exception as e:
+                utils.record_issue("localstorage", data_db, e)
+
+
+def _firefox_value(value, compression_type):
+    """A data.sqlite value, Snappy-decompressed when compression_type says so."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if compression_type == 1:  # Snappy
+        try:
+            return leveldb.snappy_decompress(bytes(value)).decode("utf-8", "replace")
+        except (ValueError, OSError):
+            return ""
+    return bytes(value).decode("utf-8", "replace")
+
+
+def _firefox_dir_to_origin(name):
+    """Turn a Firefox storage folder name into an origin.
+
+    Firefox encodes "https://app.example.com" as "https+++app.example.com".
+    """
+    origin = name.replace("+++", "://").replace("+", ":")
+    return origin

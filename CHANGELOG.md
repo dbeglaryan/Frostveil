@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WAL/journal carving no longer calls its results "recovered deleted history": carved rows are labelled as possibly live and must be confirmed against the live tables
 - The manifest integrity record no longer poses as a tamper-proof signature. By default it is a labelled SHA-256 checksum; pass --sign-key with a secret for a real keyed HMAC-SHA256 signature
 - App-bound (v20) and empty passwords are no longer counted as decrypted; the decrypted count reflects only passwords actually recovered
+- LocalStorage is now read properly: a real pure-Python LevelDB reader (write-ahead log and Snappy-compressed tables) decodes Chromium's keys and values instead of guessing, and Firefox's old and modern stores are read with the right origins
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run
