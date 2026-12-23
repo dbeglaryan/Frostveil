@@ -220,3 +220,16 @@ def test_a_failing_scan_does_not_lose_the_case(tmp_path, monkeypatch, capsys):
     text = (work / "report.md").read_text(encoding="utf-8")
     assert "Password reuse detected" not in text and "every recorded visit" in text
     assert "scan broke" in capsys.readouterr().out
+
+
+# ---- FV-045: app-bound and empty passwords are not counted as decrypted ----
+def test_undecrypted_passwords_are_not_counted_as_decrypted():
+    rows = [
+        login("real.example", "a", "actual-Password-1"),      # truly decrypted
+        login("v20.example", "b", "<v20:app_bound_encrypted>"),  # app-bound, not decrypted
+        login("fail.example", "c", "<decryption_failed>"),    # could not decrypt
+        login("empty.example", "d", ""),                       # empty, not a real password
+    ]
+    found = analyzer.full_analysis(rows)["credential_analysis"]
+    assert found["decrypted_count"] == 1, "only the one real password is decrypted"
+    assert found["total_credentials"] == 4

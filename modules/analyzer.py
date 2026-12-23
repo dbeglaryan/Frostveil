@@ -10,6 +10,7 @@ Implements:
 - Download risk assessment
 - Privacy exposure scoring
 """
+import json
 import collections, math
 from datetime import timedelta
 from urllib.parse import urlparse
@@ -209,11 +210,16 @@ def _analyze_credentials(rows: list) -> dict:
     decrypted_count = 0
     encrypted_count = 0
     for r in cred_rows:
-        extra = r.get("extra", "")
-        if "<encrypted" in extra or "<nss_encrypted" in extra or "<decryption_failed>" in extra:
-            encrypted_count += 1
-        elif '"password":' in extra:
+        try:
+            pwd = json.loads(r.get("extra") or "{}").get("password", "")
+        except (ValueError, TypeError):
+            pwd = ""
+        # A placeholder like <v20:app_bound_encrypted> or <decryption_failed>, or an
+        # empty value, means the password was NOT recovered.
+        if pwd and not str(pwd).startswith("<"):
             decrypted_count += 1
+        else:
+            encrypted_count += 1
 
     return {
         "total_credentials": len(cred_rows),
