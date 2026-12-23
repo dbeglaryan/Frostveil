@@ -73,34 +73,38 @@ def _extract_firefox_extensions(path, meta, rows):
         if ext_json.exists():
             try:
                 data = json.loads(ext_json.read_text(encoding="utf-8"))
+                parsed = []
                 for addon in data.get("addons", []):
-                    permissions = addon.get("userPermissions", {})
-                    all_perms = permissions.get("permissions", []) + permissions.get("origins", [])
-
-                    # Build a pseudo-manifest for threat scoring
-                    pseudo_manifest = {"permissions": all_perms}
-                    threat = ioc_engine.scan_extension(pseudo_manifest)
-
-                    rows.append({
-                        **meta, "browser": "firefox", "artifact": "extension",
-                        "profile": str(prof),
-                        "url": addon.get("sourceURI", ""),
-                        "title": addon.get("name", addon.get("defaultLocale", {}).get("name", "")),
-                        "visit_count": None,
-                        "visit_time_utc": None,
-                        "extra": json.dumps({
-                            "version": addon.get("version", ""),
-                            "extension_id": addon.get("id", ""),
-                            "description": (addon.get("description", "") or "")[:200],
-                            "type": addon.get("type", ""),
-                            "active": addon.get("active", False),
-                            "permissions": all_perms,
-                            "threat_score": threat["threat_score"],
-                            "risk_level": threat["risk_level"],
-                            "flagged_permissions": threat["flagged_permissions"],
-                        }, ensure_ascii=False)
-                    })
-                continue  # Skip XPI parsing if we got extensions.json
+                    try:
+                        perms = addon.get("userPermissions") or {}  # None for themes
+                        all_perms = (perms.get("permissions") or []) + (perms.get("origins") or [])
+                        threat = ioc_engine.scan_extension(
+                            {"host_permissions": perms.get("origins") or [],
+                             "permissions": perms.get("permissions") or []})
+                        locale = addon.get("defaultLocale") or {}
+                        parsed.append({
+                            **meta, "browser": "firefox", "artifact": "extension",
+                            "profile": str(prof),
+                            "url": addon.get("sourceURI", "") or "",
+                            "title": addon.get("name") or locale.get("name") or addon.get("id", ""),
+                            "visit_count": None,
+                            "visit_time_utc": None,
+                            "extra": json.dumps({
+                                "version": addon.get("version", ""),
+                                "extension_id": addon.get("id", ""),
+                                "description": (addon.get("description") or locale.get("description") or "")[:200],
+                                "type": addon.get("type", ""),
+                                "active": addon.get("active", False),
+                                "permissions": all_perms,
+                                "threat_score": threat["threat_score"],
+                                "risk_level": threat["risk_level"],
+                                "flagged_permissions": threat["flagged_permissions"],
+                            }, ensure_ascii=False)
+                        })
+                    except Exception as e:
+                        utils.record_issue("extensions", prof, e)
+                rows.extend(parsed)
+                continue  # Skip XPI parsing if we read extensions.json
             except Exception as e:
                 utils.record_issue("extensions", prof, e)
 

@@ -49,15 +49,16 @@ def extract(browser, path: Path, meta):
             })
 
         # ---- origin: media watchtime per origin ----
-        cur.execute(
-            "SELECT id, origin, last_updated_time_s, "
-            "audio_video_watchtime_s, media_image_count FROM origin"
-        )
-        for oid, origin, ts, watchtime, img_count in cur.fetchall():
+        have = {r[1] for r in con.execute("PRAGMA table_info(origin)")}
+        wt_col = next((c for c in ("aggregate_watchtime_audio_video_s", "audio_video_watchtime_s")
+                       if c in have), None)
+        origin_sql = "SELECT id, origin, last_updated_time_s" + (", " + wt_col if wt_col else "") + " FROM origin"
+        for row in con.execute(origin_sql):
+            oid, origin, ts = row[0], row[1], row[2]
+            watchtime = row[3] if wt_col else 0
             extra = {
                 "origin_id": oid,
-                "audio_video_watchtime_s": watchtime,
-                "media_image_count": img_count,
+                "watchtime_s": watchtime,
             }
             rows.append({
                 **meta,
@@ -87,7 +88,7 @@ def summarize(rows):
     watchtime_by_origin = Counter()
     for r in origins:
         extra = json.loads(r.get("extra", "{}"))
-        wt = extra.get("audio_video_watchtime_s", 0) or 0
+        wt = extra.get("watchtime_s", extra.get("audio_video_watchtime_s", 0)) or 0
         total_watchtime_s += wt
         watchtime_by_origin[r["url"]] += wt
 
@@ -110,5 +111,7 @@ def summarize(rows):
 # ---- internal helper ----
 
 def _utc_from_epoch_s(ts):
-    """Convert Unix epoch seconds to UTC ISO string."""
-    return utils.utc_from_seconds(ts)
+    """Media History stores seconds since 1601 (Windows epoch), not Unix seconds."""
+    if not ts:
+        return None
+    return utils.utc_from_seconds(ts - 11644473600)

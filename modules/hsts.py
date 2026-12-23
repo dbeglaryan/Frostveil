@@ -34,10 +34,14 @@ def extract(browser, path: Path, meta):
         utils.record_issue("hsts", ts_file, e)
         return rows
 
-    for domain, entry in data.items():
-        if not isinstance(entry, dict):
-            continue
+    # Current Chromium writes {"sts": [ {host, expiry, ...} ], "version": 2};
+    # older builds wrote a host -> entry map.
+    if isinstance(data.get("sts"), list):
+        entries = [(e.get("host", ""), e) for e in data["sts"] if isinstance(e, dict)]
+    else:
+        entries = [(d, e) for d, e in data.items() if isinstance(e, dict)]
 
+    for domain, entry in entries:
         expiry = entry.get("expiry")
         sts_observed = entry.get("sts_observed")
         mode = entry.get("mode", "")

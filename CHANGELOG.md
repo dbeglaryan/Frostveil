@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Firefox bookmarks are read from the bookmark table, not the history table, so visited pages are no longer reported as bookmarks and tags are not counted twice
 - Firefox downloads are read from the modern annotation store in places.sqlite, with the right dates
 - A Chrome download through several redirects is one record showing the file's real source, not one record per hop
+- Media history dates were centuries off (counted from 1601, not 1970) and watch time per site was never read; both are fixed
+- HSTS entries are read from the current file format, not only the old one
+- An extension that can run on all sites is scored as a risk again (Manifest V3 host permissions were ignored), and many narrow hosts no longer add up to critical
+- A Firefox theme or language pack no longer stops the extension list, and add-on descriptions are read
+- Firefox preferences keep the profile they came from and the whole value, including query strings
+- Top Sites rank is no longer shown as a visit count, and the URL-prediction table is read from the right name
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run

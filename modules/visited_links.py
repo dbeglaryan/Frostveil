@@ -46,7 +46,7 @@ def _extract_top_sites(browser, path, meta, rows):
                     "profile": str(path.parent),
                     "url": url,
                     "title": title or "",
-                    "visit_count": rank,
+                    "visit_count": None,
                     "visit_time_utc": None,
                     "extra": json.dumps({"rank": rank, "redirects": redirects or ""})
                 })
@@ -93,7 +93,7 @@ def _extract_network_predictor(browser, path, meta, rows):
 
         cur.execute("""
             SELECT user_text, url, number_of_hits, number_of_misses
-            FROM resource_prefetch_predictor_url
+            FROM network_action_predictor
             ORDER BY number_of_hits DESC
         """)
 

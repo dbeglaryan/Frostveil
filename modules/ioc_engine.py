@@ -59,6 +59,9 @@ DANGEROUS_PERMISSIONS = {
     "tabs": 40,
     "history": 50,
     "bookmarks": 30,
+    "scripting": 60,
+    "declarativeNetRequest": 55,
+    "declarativeNetRequestWithHostAccess": 70,
     "<all_urls>": 80,
     "http://*/*": 70,
     "https://*/*": 70,
@@ -397,17 +400,26 @@ def scan_extension(manifest_data: dict) -> dict:
     flagged = []
     permissions = manifest_data.get("permissions", [])
     optional_perms = manifest_data.get("optional_permissions", [])
-    all_perms = permissions + optional_perms
+    # Manifest V3 moved site access into host_permissions
+    host_perms = (manifest_data.get("host_permissions") or []) + \
+                 (manifest_data.get("optional_host_permissions") or [])
+    all_perms = (permissions or []) + (optional_perms or [])
 
-    for perm in all_perms:
-        perm_str = str(perm) if not isinstance(perm, str) else perm
+    host_score = 0
+    for perm in all_perms + host_perms:
+        perm_str = perm if isinstance(perm, str) else str(perm)
         if perm_str in DANGEROUS_PERMISSIONS:
             weight = DANGEROUS_PERMISSIONS[perm_str]
             score += weight
             flagged.append(f"{perm_str}(+{weight})")
-        elif re.match(r"https?://", perm_str):
-            score += 30
-            flagged.append(f"host_perm:{perm_str[:50]}(+30)")
+        elif perm_str in ("<all_urls>", "*://*/*", "http://*/*", "https://*/*", "file:///*"):
+            score += 80
+            flagged.append(f"host_perm:{perm_str}(+80)")
+        elif re.match(r"https?://|\*://", perm_str):
+            # Many narrow hosts should not add up to CRITICAL on their own
+            host_score = min(host_score + 10, 40)
+            flagged.append(f"host_perm:{perm_str[:50]}")
+    score += host_score
 
     # Check for content scripts on all URLs
     content_scripts = manifest_data.get("content_scripts", [])
