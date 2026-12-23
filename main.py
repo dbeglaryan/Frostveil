@@ -36,6 +36,8 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
         groups = {"all": rows}
 
     for gname, grows in groups.items():
+        # Modules add different fields, so collect every column, not only the first row's
+        cols = list(dict.fromkeys(k for r in grows for k in r))
         outname = out
         stem, suf = Path(out).stem, Path(out).suffix
         if gname != "all":
@@ -44,7 +46,7 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
 
         if fmt == "csv":
             with open_out(outname) as f:
-                w = csv.DictWriter(f, fieldnames=grows[0].keys())
+                w = csv.DictWriter(f, fieldnames=cols, restval="")
                 w.writeheader()
                 for r in grows:
                     w.writerow(r)
@@ -57,7 +59,6 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
         elif fmt == "sqlite":
             conn = sqlite3.connect(outname)
-            cols = list(grows[0].keys())
             safe_cols = [c.replace('"', '""') for c in cols]
             col_defs = ", ".join(f'"{c}" TEXT' for c in safe_cols)
             conn.execute(f"CREATE TABLE IF NOT EXISTS data ({col_defs})")
@@ -443,6 +444,10 @@ def main():
         except Exception as e:
             errors.append(f"ERROR plugins: {e}")
 
+    changed = utils.clean_text(all_rows)
+    if changed:
+        utils.log_line(f"{changed} text value(s) held broken characters, now shown as codes")
+
     # =====================================================================
     # PHASE 3: Output
     # =====================================================================
@@ -699,6 +704,13 @@ def main():
             print(f"  Compromised:{comp_creds_data['total_compromised']} credentials flagged")
         if args.encrypt:
             print(f"  Bundle:     frostveil.enc (AES-256-GCM)")
+        issues = utils.get_issues()
+        if issues:
+            print(f"\n  [!] Results are incomplete. Could not fully read {len(issues)} source(s):")
+            for i in issues[:10]:
+                print(f"      - {i['status']}: {i['extractor']}: {i['source']}")
+            if len(issues) > 10:
+                print(f"      ... and {len(issues)-10} more (see manifest.json)")
         if errors:
             print(f"\n  [!] Errors: {len(errors)}")
             for e in errors[:5]:

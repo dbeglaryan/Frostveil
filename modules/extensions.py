@@ -63,10 +63,10 @@ def _extract_chromium_extensions(browser, path, meta, rows):
                 }, ensure_ascii=False)
             })
         except Exception as e:
-            utils.log_line(f"Error extension {ext}: {e}")
+            utils.record_issue("extensions", ext, e)
 
 def _extract_firefox_extensions(path, meta, rows):
-    profs = path.glob("*.default*") if path.is_dir() else []
+    profs = utils.firefox_profiles(path)
     for prof in profs:
         # Try extensions.json first (better metadata)
         ext_json = prof / "extensions.json"
@@ -102,7 +102,7 @@ def _extract_firefox_extensions(path, meta, rows):
                     })
                 continue  # Skip XPI parsing if we got extensions.json
             except Exception as e:
-                utils.log_line(f"Error parsing extensions.json {prof}: {e}")
+                utils.record_issue("extensions", prof, e)
 
         # Fallback: parse XPI files
         extdir = prof / "extensions"
@@ -129,4 +129,4 @@ def _extract_firefox_extensions(path, meta, rows):
                                 }, ensure_ascii=False)
                             })
                 except Exception as e:
-                    utils.log_line(f"Error extension xpi {xpi}: {e}")
+                    utils.record_issue("extensions", xpi, e)

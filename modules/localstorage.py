@@ -194,7 +194,7 @@ def _extract_chromium_localstorage(browser, path, meta, rows):
 
         utils.log_line(f"LocalStorage extracted: {len(rows)} entries from {ls_dir}")
     except Exception as e:
-        utils.log_line(f"Error localstorage {browser}: {e}")
+        utils.record_issue("localstorage", ls_dir, e)
 
 def _extract_chromium_indexeddb_meta(browser, path, meta, rows):
     """Extract IndexedDB database metadata (which sites use IndexedDB)."""
@@ -218,19 +218,18 @@ def _extract_chromium_indexeddb_meta(browser, path, meta, rows):
                     "extra": json.dumps({"size_bytes": total_size})
                 })
     except Exception as e:
-        utils.log_line(f"Error indexeddb {browser}: {e}")
+        utils.record_issue("localstorage", path, e)
 
 def _extract_firefox_webappsstore(path, meta, rows):
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         ws = prof / "webappsstore.sqlite"
         tmp = utils.safe_copy(ws)
         if not tmp:
             continue
         try:
-            import sqlite3
-            con = sqlite3.connect(str(tmp))
+            con = utils.open_copy(tmp)
             cur = con.cursor()
             cur.execute("SELECT originAttributes, originKey, scope, key, value FROM webappsstore2")
             for attrs, origin_key, scope, key, value in cur.fetchall():
@@ -248,4 +247,4 @@ def _extract_firefox_webappsstore(path, meta, rows):
             con.close()
             utils.log_line(f"Firefox webappsstore extracted from {ws}")
         except Exception as e:
-            utils.log_line(f"Error webappsstore firefox {prof}: {e}")
+            utils.record_issue("localstorage", ws, e)

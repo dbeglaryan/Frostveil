@@ -4,7 +4,7 @@ Frostveil Credential Extraction — extract saved passwords from browser Login D
 Supports Chromium (Chrome/Edge) with AES-GCM decryption and Firefox logins.json.
 For authorized penetration testing and forensic investigations only.
 """
-import sqlite3, json, base64
+import json, base64
 from pathlib import Path
 from . import utils, crypto
 
@@ -25,7 +25,7 @@ def _extract_chromium_logins(browser, path, meta, rows):
     master_key = crypto.get_chromium_master_key(path.parent)
 
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
         cur.execute("""
             SELECT origin_url, action_url, username_value, password_value,
@@ -66,7 +66,7 @@ def _extract_chromium_logins(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Credentials extracted from {login_db} ({len(rows)} entries)")
     except Exception as e:
-        utils.log_line(f"Error credentials {browser}: {e}")
+        utils.record_issue("credentials", login_db, e)
 
 def _extract_firefox_logins(path, meta, rows):
     if not path.is_dir():
@@ -109,7 +109,7 @@ def _extract_firefox_logins(path, meta, rows):
                 })
             utils.log_line(f"Firefox credentials extracted from {logins_file}")
         except Exception as e:
-            utils.log_line(f"Error credentials firefox {prof}: {e}")
+            utils.record_issue("credentials", prof, e)
 
 def _try_nss_decrypt(profile_path, username_enc, password_enc):
     """
@@ -126,7 +126,7 @@ def _try_nss_decrypt(profile_path, username_enc, password_enc):
         if not tmp:
             return None, None
 
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # Check if master password is empty (default)

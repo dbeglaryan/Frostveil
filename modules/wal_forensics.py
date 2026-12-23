@@ -8,7 +8,7 @@ to erase.
 
 This is a capability that most commercial forensic tools charge thousands for.
 """
-import struct, re, sqlite3
+import struct, re
 from pathlib import Path
 from . import utils
 
@@ -73,7 +73,7 @@ def _parse_wal_file(wal_path: Path) -> list:
             frame_idx += 1
 
     except Exception as e:
-        utils.log_line(f"WAL parse error {wal_path}: {e}")
+        utils.record_issue("wal_forensics", wal_path, e)
 
     return frames
 
@@ -204,7 +204,7 @@ def _carve_freelist(db_path: Path) -> list:
 
         utils.log_line(f"Freelist carving: {len(pages)} pages from {db_path.name}")
     except Exception as e:
-        utils.log_line(f"Freelist carving error {db_path}: {e}")
+        utils.record_issue("wal_forensics", db_path, e)
 
     return pages
 
@@ -257,7 +257,7 @@ def _carve_unallocated_in_page(db_path: Path) -> list:
                         "data": unalloc,
                     })
     except Exception as e:
-        utils.log_line(f"Unallocated carving error {db_path}: {e}")
+        utils.record_issue("wal_forensics", db_path, e)
 
     return pages
 
@@ -304,7 +304,7 @@ def _recover_chromium(browser, path, meta, rows):
             pass
 
     # 3. Freelist carving from the database itself
-    tmp = utils.safe_copy(db_path)
+    tmp = utils.safe_copy(db_path, sidecars=False)
     if tmp:
         freelist_pages = _carve_freelist(tmp)
         if freelist_pages:
@@ -353,7 +353,7 @@ def _recover_firefox(path, meta, rows):
     """Recover deleted data from Firefox databases."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         places = prof / "places.sqlite"
         if not places.exists():
             continue
@@ -374,7 +374,7 @@ def _recover_firefox(path, meta, rows):
                     })
 
         # Freelist carving
-        tmp = utils.safe_copy(places)
+        tmp = utils.safe_copy(places, sidecars=False)
         if tmp:
             freelist_pages = _carve_freelist(tmp)
             unalloc_pages = _carve_unallocated_in_page(tmp)

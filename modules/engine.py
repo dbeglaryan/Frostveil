@@ -155,6 +155,7 @@ def extract_all(browsers: dict, meta: dict,
         "artifact_counts": dict(artifact_counts),
         "browser_counts": dict(browser_counts),
         "errors": len(all_errors),
+        "issues": len(utils.get_issues()),
         "workers": max_workers,
     }
 

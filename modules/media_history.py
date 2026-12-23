@@ -1,5 +1,4 @@
 import json
-import sqlite3
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -22,7 +21,7 @@ def extract(browser, path: Path, meta):
         return rows
 
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # ---- playbackSession: media playback history ----
@@ -75,7 +74,7 @@ def extract(browser, path: Path, meta):
         con.close()
         utils.log_line(f"Media History extracted from {media_db}")
     except Exception as e:
-        utils.log_line(f"Error media_history {browser} {media_db}: {e}")
+        utils.record_issue("media_history", media_db, e)
 
     return rows
 

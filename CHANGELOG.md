@@ -5,6 +5,23 @@ All notable changes to Frostveil are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Records from different browser profiles no longer get mixed or lost when profiles are read in parallel
+- The newest records, still held in a database's `-wal` or `-journal` file, are now read
+- Sources that are locked, damaged, empty or in an unknown format are listed on screen and under `collection_issues` in the manifest
+- One bad value no longer hides the rest of a table
+- Firefox profiles are found whatever their folder is called
+- Temporary copies are private to each run and are removed even when a run stops early
+- CSV and SQLite output keep every column when record types have different fields
+- Half an emoji in a title no longer stops the run
+- Ordinary sites with an l, 1 or 0 in the name are no longer reported as phishing
+
+### Changed
+- Digits used as letters, such as `g00gle` or `paypa1`, are now checked against the site name, with or without `www`
+- Short brand names allow one changed letter, so ordinary words are less likely to be flagged
+
 ## [2.1.0] - 2026-03-22
 
 ### Added

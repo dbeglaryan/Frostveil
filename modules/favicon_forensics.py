@@ -9,7 +9,7 @@ Supports:
 - Chromium Favicons database (favicon_bitmaps + icon_mapping + favicons tables)
 - Firefox favicons.sqlite (moz_icons + moz_pages_w_icons)
 """
-import sqlite3, json, hashlib, base64
+import json, hashlib, base64
 from pathlib import Path
 from . import utils
 
@@ -32,7 +32,7 @@ def _extract_chromium_favicons(browser, path, meta, rows):
         return
 
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # Get URL → favicon mappings with bitmap data
@@ -74,20 +74,20 @@ def _extract_chromium_favicons(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Favicons extracted: {len(rows)} from {fav_db}")
     except Exception as e:
-        utils.log_line(f"Error favicons {browser}: {e}")
+        utils.record_issue("favicon_forensics", fav_db, e)
 
 def _extract_firefox_favicons(path, meta, rows):
     """Extract favicons from Firefox favicons.sqlite."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         fav_db = prof / "favicons.sqlite"
         tmp = utils.safe_copy(fav_db)
         if not tmp:
             continue
 
         try:
-            con = sqlite3.connect(str(tmp))
+            con = utils.open_copy(tmp)
             cur = con.cursor()
 
             cur.execute("""
@@ -127,7 +127,7 @@ def _extract_firefox_favicons(path, meta, rows):
             con.close()
             utils.log_line(f"Firefox favicons: {len(rows)} from {fav_db}")
         except Exception as e:
-            utils.log_line(f"Error favicons firefox {prof}: {e}")
+            utils.record_issue("favicon_forensics", fav_db, e)
 
 
 def cross_reference_with_history(favicon_rows: list, history_rows: list) -> list:

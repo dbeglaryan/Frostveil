@@ -122,7 +122,7 @@ def _extract_chromium_prefs(browser, path, meta, rows):
 
         utils.log_line(f"Preferences mined from {prefs_file}")
     except Exception as e:
-        utils.log_line(f"Error prefs {browser}: {e}")
+        utils.record_issue("preference_mining", prefs_file, e)
 
 def _extract_chromium_secure_prefs(browser, path, meta, rows):
     """Extract from Secure Preferences (tamper-protected settings)."""
@@ -152,13 +152,13 @@ def _extract_chromium_secure_prefs(browser, path, meta, rows):
                          }))
 
     except Exception as e:
-        utils.log_line(f"Error secure prefs {browser}: {e}")
+        utils.record_issue("preference_mining", secure_file, e)
 
 def _extract_firefox_prefs(path, meta, rows):
     """Extract Firefox preferences from prefs.js."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         prefs_js = prof / "prefs.js"
         if not prefs_js.exists():
             continue
@@ -196,7 +196,7 @@ def _extract_firefox_prefs(path, meta, rows):
 
             utils.log_line(f"Firefox prefs mined from {prefs_js}")
         except Exception as e:
-            utils.log_line(f"Error firefox prefs {prof}: {e}")
+            utils.record_issue("preference_mining", prefs_js, e)
 
 def _add(rows, meta, browser, path, setting_name, value, extra):
     """Helper to add a preference row."""

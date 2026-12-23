@@ -21,7 +21,7 @@ def extract(browser, path: Path, meta):
         return rows
 
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # Determine which table exists
@@ -65,7 +65,7 @@ def extract(browser, path: Path, meta):
         con.close()
         utils.log_line(f"Compromised credentials extracted from {login_db} ({len(rows)} entries)")
     except Exception as e:
-        utils.log_line(f"Error compromised_creds {browser} {path}: {e}")
+        utils.record_issue("compromised_creds", login_db, e)
 
     return rows
 

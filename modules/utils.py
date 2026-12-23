@@ -1,4 +1,4 @@
-import os, sys, shutil, tempfile, hashlib, platform, getpass, socket, subprocess
+import atexit, os, sys, shutil, sqlite3, tempfile, threading, hashlib, platform, getpass, socket, subprocess
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -8,7 +8,7 @@ def utc_from_webkit(ts):
         return None
     try:
         return datetime.fromtimestamp(ts/1e6 - 11644473600, tz=timezone.utc).isoformat()
-    except (OSError, ValueError, OverflowError):
+    except (OSError, ValueError, OverflowError, TypeError):
         return None
 
 def utc_from_unix(ts):
@@ -16,7 +16,7 @@ def utc_from_unix(ts):
         return None
     try:
         return datetime.fromtimestamp(ts/1e6, tz=timezone.utc).isoformat()
-    except (OSError, ValueError, OverflowError):
+    except (OSError, ValueError, OverflowError, TypeError):
         return None
 
 # ---- Hashing ----
@@ -68,6 +68,7 @@ def build_manifest(meta, outputs, all_rows, errors):
         "counts": dict(counts),
         "total_artifacts": len(all_rows),
         "errors": errors,
+        "collection_issues": get_issues(),
     }
 
 def sign_manifest(path):
@@ -95,9 +96,58 @@ def sign_manifest(path):
         except Exception as e2:
             log_line(f"Failed to sign manifest: {e2}")
 
-# ---- File copy with VSS fallback ----
-def copy_with_vss(path: Path) -> Path:
-    shadow_path = Path(tempfile.gettempdir()) / f"fv_{os.getpid()}_{path.name}"
+# ---- What could not be read ----
+_issues = []
+_issues_lock = threading.Lock()
+
+def record_issue(extractor, source, error):
+    """Remember a source that could not be read, so the results never look complete when they are not."""
+    text = str(error)
+    lower = text.lower()
+    if isinstance(error, PermissionError) or "database is locked" in lower:
+        status = "locked"
+    elif _is_empty_file(source):
+        status = "empty"
+    elif "not a database" in lower or "malformed" in lower:
+        status = "corrupt"
+    elif "no such table" in lower or "no such column" in lower:
+        status = "unsupported_schema"
+    else:
+        status = "failed"
+    issue = {"extractor": extractor, "source": str(source), "status": status, "message": text}
+    with _issues_lock:
+        if issue not in _issues:
+            _issues.append(issue)
+    log_line(f"NOT READ [{status}] {extractor} {source}: {text}")
+
+def get_issues():
+    with _issues_lock:
+        return sorted(_issues, key=lambda i: (i["source"], i["extractor"]))
+
+def reset_issues():
+    with _issues_lock:
+        _issues.clear()
+
+def _is_empty_file(path):
+    try:
+        return Path(path).is_file() and Path(path).stat().st_size == 0
+    except OSError:
+        return False
+
+# ---- Private temporary copies ----
+_run_dir = None
+_run_dir_lock = threading.Lock()
+_open_copies = []  # Windows cannot delete a copy that a failed parser left open
+
+def _new_copy_dir():
+    """A new folder for one copy, inside a folder only this run uses."""
+    global _run_dir
+    with _run_dir_lock:
+        if _run_dir is None:
+            _run_dir = Path(tempfile.mkdtemp(prefix="frostveil_"))
+        return Path(tempfile.mkdtemp(dir=str(_run_dir)))
+
+def copy_with_vss(path: Path, target: Path) -> Path:
     try:
         output = subprocess.check_output(["vssadmin", "list", "shadows"], text=True, stderr=subprocess.DEVNULL)
         for line in output.splitlines():
@@ -105,41 +155,98 @@ def copy_with_vss(path: Path) -> Path:
                 vol = line.split(":",1)[1].strip()
                 candidate = Path(vol) / str(path).lstrip("\\")
                 if candidate.exists():
-                    shutil.copy2(candidate, shadow_path)
-                    return shadow_path
+                    shutil.copy2(candidate, target)
+                    return target
     except Exception as e:
         log_line(f"VSS fallback failed for {path}: {e}")
     return None
 
-def safe_copy(path: Path) -> Path:
-    if not path.exists():
-        return None
-    tmp = Path(tempfile.gettempdir()) / f"fv_{os.getpid()}_{path.name}"
+def _fingerprint(files):
+    return [(f.stat().st_size, f.stat().st_mtime_ns) if f.exists() else None for f in files]
+
+def safe_copy(path: Path, sidecars: bool = True) -> Path:
+    """Copy a file to a private temporary folder and return the copy, or None.
+
+    SQLite keeps its newest records in "-wal" or "-journal" files beside the
+    database, so they are copied too. Raw byte carving passes sidecars=False,
+    because opening a copy with its WAL changes the copy.
+    """
+    path = Path(path)
+    names = [path.name]
+    if sidecars:
+        names += [path.name + "-wal", path.name + "-journal"]
+    sources = [path.with_name(n) for n in names]
     try:
-        shutil.copy2(path, tmp)
-        return tmp
-    except PermissionError:
+        if not path.exists():
+            return None
+        for _attempt in range(3):
+            folder = _new_copy_dir()
+            before = _fingerprint(sources)
+            for source in sources:
+                if source.exists():
+                    shutil.copy2(source, folder / source.name)
+            if _fingerprint(sources) == before:
+                return folder / path.name
+        record_issue("copy", path, "the file kept changing while it was copied, so records may be missing")
+        return folder / path.name
+    except PermissionError as e:
         log_line(f"Permission denied copying {path}, trying VSS")
         if sys.platform.startswith("win"):
-            vss = copy_with_vss(path)
-            if vss: return vss
+            vss = copy_with_vss(path, _new_copy_dir() / path.name)
+            if vss:
+                return vss
+        record_issue("copy", path, e)
     except Exception as e:
-        log_line(f"Error copying {path}: {e}")
+        record_issue("copy", path, e)
     return None
 
-# ---- Temp file cleanup ----
+def open_copy(path: Path):
+    """Open a copied database. Text that is not valid UTF-8 is kept as visible \\x bytes."""
+    con = sqlite3.connect(str(path), check_same_thread=False)
+    _open_copies.append(con)
+    con.text_factory = lambda raw: raw.decode("utf-8", "backslashreplace")
+    return con
+
 def cleanup_temp():
-    """Remove temporary artifact copies."""
-    tmp_dir = Path(tempfile.gettempdir())
-    cleaned = 0
-    for f in tmp_dir.glob(f"fv_{os.getpid()}_*"):
-        try:
-            f.unlink()
-            cleaned += 1
-        except Exception:
-            pass
-    if cleaned:
-        log_line(f"Cleaned up {cleaned} temp files")
+    """Remove this run's temporary copies. Also runs when the program stops early."""
+    global _run_dir
+    with _run_dir_lock:
+        folder, _run_dir = _run_dir, None
+    while _open_copies:
+        _open_copies.pop().close()
+    if folder is not None:
+        shutil.rmtree(str(folder), ignore_errors=True)
+        if folder.exists():
+            print(f"[!] Could not remove temporary copies in {folder}", file=sys.stderr)
+
+atexit.register(cleanup_temp)
+
+# ---- Text that cannot be written ----
+def clean_text(rows):
+    """Replace broken characters, such as half an emoji, with a visible code. Returns how many values changed."""
+    changed = 0
+    for row in rows:
+        for key, value in row.items():
+            if isinstance(value, str):
+                try:
+                    value.encode("utf-8")
+                except UnicodeEncodeError:
+                    row[key] = value.encode("utf-8", "backslashreplace").decode("utf-8")
+                    changed += 1
+    return changed
+
+# ---- Firefox profiles ----
+def firefox_profiles(base: Path):
+    """Every folder in base that holds Firefox data, whatever its name."""
+    if not base.is_dir():
+        return []
+    markers = ("places.sqlite", "prefs.js", "cookies.sqlite")
+    try:
+        return sorted(p for p in base.iterdir()
+                      if p.is_dir() and any((p / m).exists() for m in markers))
+    except OSError as e:
+        record_issue("firefox_profiles", base, e)
+        return []
 
 # ---- User home discovery ----
 def find_all_user_homes():

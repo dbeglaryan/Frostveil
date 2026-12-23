@@ -1,4 +1,3 @@
-import sqlite3
 from pathlib import Path
 from . import utils
 
@@ -15,7 +14,7 @@ def extract(browser, path: Path, meta):
         if not tmp:
             return rows
         try:
-            con = sqlite3.connect(str(tmp))
+            con = utils.open_copy(tmp)
             cur = con.cursor()
             cur.execute("SELECT url, title, visit_count, last_visit_time FROM urls")
             for url, title, vc, ts in cur.fetchall():
@@ -33,18 +32,18 @@ def extract(browser, path: Path, meta):
             con.close()
             utils.log_line(f"History extracted from {path}")
         except Exception as e:
-            utils.log_line(f"Error history {browser} {path}: {e}")
+            utils.record_issue("history", path, e)
 
     # ---- Firefox ----
     elif browser == "firefox":
         if path.is_dir():
-            for prof in path.glob("*.default*"):
+            for prof in utils.firefox_profiles(path):
                 db = prof / "places.sqlite"
                 tmp = utils.safe_copy(db)
                 if not tmp:
                     continue
                 try:
-                    con = sqlite3.connect(str(tmp))
+                    con = utils.open_copy(tmp)
                     cur = con.cursor()
                     cur.execute("SELECT url, title, visit_count, last_visit_date FROM moz_places")
                     for url, title, vc, ts in cur.fetchall():
@@ -62,6 +61,6 @@ def extract(browser, path: Path, meta):
                     con.close()
                     utils.log_line(f"History extracted from {db}")
                 except Exception as e:
-                    utils.log_line(f"Error history firefox {prof}: {e}")
+                    utils.record_issue("history", db, e)
 
     return rows

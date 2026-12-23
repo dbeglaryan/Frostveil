@@ -62,7 +62,8 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 - Stealth mode with process name masking
 - AES-256-GCM encrypted output bundles
 - Execution trace cleanup
-- In-memory database processing (no temp files on disk)
+- Works on private temporary copies, removed when the run ends. The original files are not changed
+- Lists every source it could not read, on screen and in the manifest
 
 ### Forensic Export Formats
 - **STIX 2.1** -- threat intelligence bundle compatible with TAXII feeds and MISP

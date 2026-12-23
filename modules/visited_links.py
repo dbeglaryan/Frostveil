@@ -31,8 +31,7 @@ def _extract_top_sites(browser, path, meta, rows):
         return
 
     try:
-        import sqlite3
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # Try newer schema
@@ -71,7 +70,7 @@ def _extract_top_sites(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Top Sites extracted: {len(rows)} from {top_sites}")
     except Exception as e:
-        utils.log_line(f"Error top sites {browser}: {e}")
+        utils.record_issue("visited_links", top_sites, e)
 
 # ---------------------------------------------------------------------------
 # Network Action Predictor
@@ -89,8 +88,7 @@ def _extract_network_predictor(browser, path, meta, rows):
         return
 
     try:
-        import sqlite3
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         cur.execute("""
@@ -117,7 +115,7 @@ def _extract_network_predictor(browser, path, meta, rows):
 
         con.close()
     except Exception as e:
-        utils.log_line(f"Error network predictor {browser}: {e}")
+        utils.record_issue("visited_links", predictor_db, e)
 
 # ---------------------------------------------------------------------------
 # Shortcuts (omnibox suggestions)
@@ -135,8 +133,7 @@ def _extract_shortcuts(browser, path, meta, rows):
         return
 
     try:
-        import sqlite3
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         cur.execute("""
@@ -165,7 +162,7 @@ def _extract_shortcuts(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Shortcuts extracted from {shortcuts_db}")
     except Exception as e:
-        utils.log_line(f"Error shortcuts {browser}: {e}")
+        utils.record_issue("visited_links", shortcuts_db, e)
 
 # ---------------------------------------------------------------------------
 # Visited Links bloom filter probe

@@ -36,7 +36,7 @@ def extract(browser, path: Path, meta):
         raw = ts_file.read_text(encoding="utf-8")
         data = json.loads(raw)
     except Exception as e:
-        utils.log_line(f"Error reading TransportSecurity {ts_file}: {e}")
+        utils.record_issue("hsts", ts_file, e)
         return rows
 
     for domain, entry in data.items():

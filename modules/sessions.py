@@ -134,7 +134,7 @@ def _extract_chromium_sessions(browser, path, meta, rows):
                 _extract_urls_from_binary(raw, browser, path, meta, rows, sess_name)
 
         except Exception as e:
-            utils.log_line(f"Error session {browser} {sess_name}: {e}")
+            utils.record_issue("sessions", sess_file, e)
 
 def _extract_urls_from_binary(data: bytes, browser, path, meta, rows, source):
     """Fallback URL extraction from binary session data."""
@@ -235,7 +235,7 @@ def _extract_firefox_sessions(path, meta, rows):
     """Extract Firefox session data from sessionstore.jsonlz4."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         # Current session
         ss = prof / "sessionstore.jsonlz4"
         if ss.exists():
@@ -261,7 +261,7 @@ def _parse_firefox_session_file(filepath, prof, meta, rows, source):
         data = json.loads(decompressed.decode("utf-8"))
         _extract_session_tabs(data, prof, meta, rows, source)
     except Exception as e:
-        utils.log_line(f"Error firefox session {filepath}: {e}")
+        utils.record_issue("sessions", filepath, e)
 
 def _extract_session_tabs(session_data: dict, prof, meta, rows, source):
     """Extract tabs from Firefox session JSON data."""

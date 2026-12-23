@@ -75,7 +75,7 @@ def _extract_chromium_cache(browser, path, meta, rows):
 
         utils.log_line(f"Cache extracted: {count} entries from {cache_dir}")
     except Exception as e:
-        utils.log_line(f"Error cache {browser}: {e}")
+        utils.record_issue("cache_forensics", cache_dir, e)
 
 def _parse_simple_cache_entry(filepath: Path) -> dict:
     """
@@ -188,7 +188,7 @@ def _extract_firefox_cache(path, meta, rows):
     """Extract Firefox cache entries from cache2."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         cache_dir = prof / "cache2" / "entries"
         if not cache_dir.exists():
             continue
@@ -223,7 +223,7 @@ def _extract_firefox_cache(path, meta, rows):
 
             utils.log_line(f"Firefox cache: {count} entries from {cache_dir}")
         except Exception as e:
-            utils.log_line(f"Error firefox cache {prof}: {e}")
+            utils.record_issue("cache_forensics", cache_dir, e)
 
 def _parse_firefox_cache_entry(filepath: Path) -> dict:
     """

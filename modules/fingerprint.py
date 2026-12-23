@@ -213,7 +213,7 @@ def _extract_from_preferences(fp: dict, profile_path: Path, browser: str):
 
         utils.log_line(f"Fingerprint: extracted preferences from {prefs_file}")
     except Exception as e:
-        utils.log_line(f"Fingerprint: error reading prefs {browser}: {e}")
+        utils.record_issue("fingerprint", prefs_file, e)
 
 
 def _extract_from_local_state(fp: dict, profile_path: Path, browser: str):
@@ -265,7 +265,7 @@ def _extract_from_local_state(fp: dict, profile_path: Path, browser: str):
                                                         fp["os_platform"] or meta_os())
 
     except Exception as e:
-        utils.log_line(f"Fingerprint: error reading Local State: {e}")
+        utils.record_issue("fingerprint", local_state, e)
 
 
 def _enrich_from_artifacts(fp: dict, all_rows: list, browser: str, profile: str):

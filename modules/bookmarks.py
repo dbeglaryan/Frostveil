@@ -24,16 +24,15 @@ def extract(browser, path: Path, meta):
                 walk(data)
                 utils.log_line(f"Bookmarks extracted from {bm_file}")
             except Exception as e:
-                utils.log_line(f"Error bookmarks {browser}: {e}")
+                utils.record_issue("bookmarks", bm_file, e)
     elif browser=="firefox":
-        profs = path.glob("*.default*") if path.is_dir() else []
+        profs = utils.firefox_profiles(path)
         for prof in profs:
             bm_file = prof / "places.sqlite"
             tmp = utils.safe_copy(bm_file)
             if not tmp: continue
             try:
-                import sqlite3
-                con = sqlite3.connect(str(tmp))
+                con = utils.open_copy(tmp)
                 cur = con.cursor()
                 cur.execute("SELECT url, title FROM moz_places WHERE title IS NOT NULL")
                 for url, title in cur.fetchall():
@@ -44,5 +43,5 @@ def extract(browser, path: Path, meta):
                     })
                 con.close()
             except Exception as e:
-                utils.log_line(f"Error bookmarks firefox {prof}: {e}")
+                utils.record_issue("bookmarks", bm_file, e)
     return rows

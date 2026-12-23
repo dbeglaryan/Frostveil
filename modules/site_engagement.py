@@ -62,7 +62,7 @@ def extract(browser, path: Path, meta) -> list:
 
         utils.log_line(f"Site engagement extracted from {prefs_file}")
     except Exception as e:
-        utils.log_line(f"Error site_engagement {browser} {path}: {e}")
+        utils.record_issue("site_engagement", prefs_file, e)
 
     return rows
 
