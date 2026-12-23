@@ -68,9 +68,9 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 ### Forensic Export Formats
 - **STIX 2.1** -- threat intelligence bundle compatible with TAXII feeds and MISP
 - **Bodyfile** -- Sleuthkit/mactime-compatible timeline format for integration with forensic suites
-- **CASE/UCO** -- Cyber-investigation Analysis Standard Expression ontology format
-- **Elasticsearch** -- bulk NDJSON for direct import into Elasticsearch/OpenSearch/Splunk
-- **PDF report** -- court-ready forensic report with evidence chain documentation
+- **CASE/UCO** -- Cyber-investigation Analysis Standard Expression ontology format (experimental, not yet validated against the ontology)
+- **Elasticsearch** -- bulk NDJSON for Elasticsearch or OpenSearch (Splunk can read the `--format jsonl` output)
+- **PDF report** -- a forensic summary report. Review it before relying on it as evidence
 
 ### Plugin Architecture
 - Community plugin system supporting extractor, analyzer, and exporter plugin types

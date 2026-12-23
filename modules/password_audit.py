@@ -12,7 +12,6 @@ Implements:
 """
 import math, re, json, collections, hashlib
 from urllib.parse import urlparse
-from . import utils
 
 # Common weak passwords (top 100 from breach databases)
 COMMON_PASSWORDS = {

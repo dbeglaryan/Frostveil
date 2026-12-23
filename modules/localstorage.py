@@ -5,7 +5,7 @@ LevelDB is a key-value store used by Chromium for LocalStorage, IndexedDB metada
 and extension state. This module implements a pure-Python LevelDB log/table reader
 without requiring the leveldb library.
 """
-import struct, json, os
+import struct, json
 from pathlib import Path
 from . import utils
 

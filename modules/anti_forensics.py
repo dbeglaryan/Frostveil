@@ -9,7 +9,7 @@ Identifies:
 - Selective deletion patterns
 - Browser database vacuum indicators
 """
-import json, os, stat
+import json
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from . import utils

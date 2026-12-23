@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A shared username is no longer called password reuse
 - An icon without a history entry is reported as a low-confidence lead, compared within its own profile
 - Ordinary sites with an l, 1 or 0 in the name are no longer reported as phishing
+- STIX, CASE and Elasticsearch exports use valid timestamps, give each record its own stable id, and no longer carry passwords or cookie values
+- The bodyfile export survives a pipe or line break in a title
+- The PDF report keeps accented letters and shows a visible code for other scripts, instead of question marks
+- The signed manifest now covers the reports and exports, which are written before it is signed
+- Reports say how many findings exist when a list is shortened
+- CSV output is readable in Excel, and `--spreadsheet-safe` writes a copy that spreadsheets cannot run as a formula
+- Every file carries one version number
 
 ### Security
 - The dashboard opens only with a link that is new each time it starts. Other websites, other users and other host names are refused

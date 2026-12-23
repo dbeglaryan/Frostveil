@@ -9,7 +9,7 @@ Supports:
 - Chromium Favicons database (favicon_bitmaps + icon_mapping + favicons tables)
 - Firefox favicons.sqlite (moz_icons + moz_pages_w_icons)
 """
-import json, hashlib, base64
+import json
 from pathlib import Path
 from . import utils
 

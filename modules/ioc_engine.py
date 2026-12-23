@@ -10,7 +10,7 @@ Implements:
 - Data exfiltration heuristics
 - Phishing domain detection (homoglyph/typosquatting)
 """
-import re, math, json, collections
+import re, math, collections
 from urllib.parse import urlparse
 from . import utils
 
@@ -468,6 +468,9 @@ def analyze_all(rows: list) -> dict:
         "overall_risk_score": overall_risk,
         "overall_risk_level": _score_to_risk(overall_risk),
         "total_iocs": len(url_threats),
+        "critical_count": len(critical),
+        "high_count": len(high),
+        "medium_count": len(medium),
         "critical_findings": critical[:50],
         "high_findings": high[:50],
         "medium_findings": medium[:50],

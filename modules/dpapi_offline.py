@@ -14,7 +14,7 @@ Implements the full DPAPI offline chain:
 Works on copied profiles / disk images / remote extractions.
 For authorized penetration testing and forensic investigations only.
 """
-import hashlib, hmac as hmac_mod, struct, os, sys, json, base64
+import hashlib, hmac as hmac_mod, struct, os, sys, base64
 from pathlib import Path
 from . import utils
 

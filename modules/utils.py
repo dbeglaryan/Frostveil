@@ -2,6 +2,8 @@ import atexit, os, sys, shutil, sqlite3, tempfile, threading, hashlib, platform,
 from pathlib import Path
 from datetime import datetime, timezone
 
+VERSION = "2.1.0"
+
 # ---- Time helpers ----
 def utc_from_webkit(ts):
     if not ts or ts == 0:
@@ -18,6 +20,18 @@ def utc_from_unix(ts):
         return datetime.fromtimestamp(ts/1e6, tz=timezone.utc).isoformat()
     except (OSError, ValueError, OverflowError, TypeError):
         return None
+
+def iso_utc(text):
+    """Any stored time as STIX/XSD text (...Z), or None. Zone-less input is read as UTC."""
+    when = parse_utc(text)
+    return when.strftime("%Y-%m-%dT%H:%M:%S.") + f"{when.microsecond // 1000:03d}Z" if when else None
+
+def row_id(row, extra_fields=()):
+    """A stable id for a record. The acquisition time is left out so re-runs keep the same id."""
+    import hashlib
+    parts = [str(row.get(k, "")) for k in ("browser", "artifact", "url", "title", "visit_time_utc", "profile", "extra")]
+    parts += [str(row.get(k, "")) for k in extra_fields]
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
 
 def utc_from_seconds(ts):
     """Seconds since 1970 as UTC text, always with the zone."""

@@ -9,9 +9,9 @@ Implements:
 - Output encryption (AES-256-GCM encrypted output bundles)
 - Self-destruct capability (remove all Frostveil artifacts after exfil)
 """
-import os, sys, shutil, tempfile, hashlib, json, io, struct, time
+import os, sys, shutil, tempfile, hashlib, json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from . import utils
 
 # ---------------------------------------------------------------------------
@@ -184,7 +184,6 @@ def encrypt_output(data: bytes, passphrase: str) -> bytes:
     key = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, 100000, 32)
 
     # Encrypt using our crypto engine
-    from . import crypto
     # We need to encrypt, but our crypto module only has decrypt
     # Use the OS-native AES for encryption too
     ciphertext, tag = _aes_gcm_encrypt(key, nonce, data)
@@ -205,9 +204,7 @@ def decrypt_output(encrypted: bytes, passphrase: str) -> bytes:
 
 def _aes_gcm_encrypt(key: bytes, nonce: bytes, plaintext: bytes) -> tuple:
     """AES-256-GCM encryption. Returns (ciphertext, tag)."""
-    from .crypto import (_aes_ecb_encrypt, _bytes_to_int, _int_to_bytes,
-                         _ghash, _inc32)
-    import hmac as hmac_mod
+    from .crypto import (_aes_ecb_encrypt, _bytes_to_int, _ghash, _inc32)
 
     # H = AES_K(0^128)
     H = _bytes_to_int(_aes_ecb_encrypt(key, b"\x00" * 16))
@@ -248,8 +245,8 @@ def create_encrypted_bundle(output_files: list, passphrase: str, bundle_path: st
     import base64
 
     bundle_data = {
-        "frostveil_version": "2.0.0",
-        "created_utc": datetime.utcnow().isoformat() + "Z",
+        "frostveil_version": utils.VERSION,
+        "created_utc": datetime.now(timezone.utc).isoformat(),
         "files": {}
     }
 

@@ -10,7 +10,7 @@ Implements:
 - Download risk assessment
 - Privacy exposure scoring
 """
-import json, re, collections, math
+import collections, math
 from datetime import timedelta
 from urllib.parse import urlparse
 from . import utils

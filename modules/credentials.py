@@ -170,7 +170,6 @@ def _pbe_decrypt_nss(global_salt, master_password, data):
     PBE (Password-Based Encryption) decryption for Firefox NSS.
     Handles PKCS#5 PBES2 with SHA-256 and AES-256-CBC.
     """
-    import struct
     try:
         # Parse ASN.1 structure (simplified DER parser)
         # Firefox key4.db uses either:

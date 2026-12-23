@@ -12,16 +12,25 @@ from modules import (history, bookmarks, cookies, downloads, searches, sessions,
                      export_formats, windows_artifacts, plugin_manager,
                      pdf_report)
 
-def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_browser=False):
+def _spreadsheet_safe(value):
+    """Stop a spreadsheet from running a cell as a formula."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_browser=False, spreadsheet_safe=False):
     """Write extracted rows to disk in chosen format(s)."""
     outputs = []
     if not rows:
         return outputs
 
-    def open_out(path):
+    def open_out(path, for_csv=False):
+        # Excel reads a UTF-8 CSV correctly only with a byte-order mark, and
+        # csv writes its own line ends, so the file is opened with newline="".
+        enc = "utf-8-sig" if for_csv else "utf-8"
         if compress:
-            return gzip.open(path, "wt", encoding="utf-8")
-        return open(path, "w", encoding="utf-8")
+            return gzip.open(path, "wt", encoding=enc, newline="" if for_csv else None)
+        return open(path, "w", encoding=enc, newline="" if for_csv else None)
 
     if split_artifacts or per_browser:
         groups = {}
@@ -45,11 +54,17 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
         outputs.append(Path(outname))
 
         if fmt == "csv":
-            with open_out(outname) as f:
+            with open_out(outname, for_csv=True) as f:
                 w = csv.DictWriter(f, fieldnames=cols, restval="")
                 w.writeheader()
-                for r in grows:
-                    w.writerow(r)
+                w.writerows(grows)
+            if spreadsheet_safe:
+                safe_name = str(Path(outname).with_suffix(".spreadsheet.csv"))
+                with open_out(safe_name, for_csv=True) as f:
+                    w = csv.DictWriter(f, fieldnames=cols, restval="")
+                    w.writeheader()
+                    w.writerows({k: _spreadsheet_safe(v) for k, v in r.items()} for r in grows)
+                outputs.append(Path(safe_name))
         elif fmt == "json":
             with open_out(outname) as f:
                 json.dump(grows, f, indent=2, ensure_ascii=False)
@@ -75,7 +90,7 @@ BANNER = r"""
  _______ ______  _____  _______ _______ _    _ _______ _____
  |______ |_____/ |     | |______    |     \  /  |______   |   |
  |       |    \_ |_____| ______|    |      \/   |______ __|__ |_____
-                v2.1.0 — Penetration Testing Edition
+                Penetration Testing Edition
 """
 
 def main():
@@ -93,6 +108,8 @@ def main():
     out_g.add_argument("--per-browser", action="store_true", help="Split outputs per browser")
     out_g.add_argument("--split-artifacts", action="store_true", help="Split per artifact type")
     out_g.add_argument("--compress", action="store_true", help="Gzip compress outputs")
+    out_g.add_argument("--spreadsheet-safe", action="store_true",
+                       help="Also write a CSV that spreadsheets cannot run as formulas")
 
     # Features
     feat_g = ap.add_argument_group("Features")
@@ -196,7 +213,7 @@ def main():
 
     start_time = time.perf_counter()
     meta = utils.get_metadata()
-    utils.log_line(f"=== Frostveil v2.1 started ===")
+    utils.log_line(f"=== Frostveil v{utils.VERSION} started ===")
 
     # Offline DPAPI: if user provided Windows password, set it globally
     # so the crypto module can use it for credential decryption
@@ -453,7 +470,8 @@ def main():
     # =====================================================================
     if not quiet: print(f"\n[*] Writing {len(all_rows):,} artifacts to {args.out}")
     outputs = write_outputs(all_rows, args.format, args.out, compress=args.compress,
-                            split_artifacts=args.split_artifacts, per_browser=args.per_browser)
+                            split_artifacts=args.split_artifacts, per_browser=args.per_browser,
+                            spreadsheet_safe=args.spreadsheet_safe)
     outputs.extend(plugin_outputs)
 
     if args.timeline:
@@ -596,15 +614,13 @@ def main():
             outputs.append(Path("compromised_creds.json"))
 
     # =====================================================================
-    # PHASE 5: Reports & signing
+    # PHASE 5: Reports and exports, then one signed manifest over all of them
     # =====================================================================
+    # A first manifest, so the reports can show the data-file hashes
     manifest = utils.build_manifest(meta, outputs, all_rows, errors)
-    with open("manifest.json", "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    utils.sign_manifest("manifest.json")
 
     if args.report:
-        report.generate(manifest, ioc_data, analysis_data)
+        outputs.append(Path(report.generate(manifest, ioc_data, analysis_data)))
         if not quiet: print("[*] Markdown report: report.md")
 
     if args.html_report:
@@ -623,7 +639,7 @@ def main():
     # Forensic export formats
     if args.stix:
         try:
-            sp = export_formats.export_stix(all_rows)
+            sp = export_formats.export_stix(all_rows, ioc_data=ioc_data)
             outputs.append(Path(sp))
             if not quiet: print(f"[*] STIX 2.1 bundle: {sp}")
         except Exception as e:
@@ -654,6 +670,12 @@ def main():
             errors.append(f"ERROR elasticsearch export: {e}")
 
     # OPSEC
+    # Now write and sign the final manifest, after every report and export exists
+    manifest = utils.build_manifest(meta, outputs, all_rows, errors)
+    with open("manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    utils.sign_manifest("manifest.json")
+
     if args.encrypt:
         if not quiet: print("[*] Encrypting outputs...")
         all_files = [str(f) for f in outputs] + ["manifest.json", "manifest.json.sig"]

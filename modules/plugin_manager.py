@@ -25,7 +25,6 @@ Usage::
 
 import importlib
 import importlib.util
-import json
 import sys
 import traceback
 from pathlib import Path

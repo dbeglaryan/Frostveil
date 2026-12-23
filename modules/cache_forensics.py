@@ -4,7 +4,7 @@ Frostveil Cache Forensics — extract cached pages, images, API responses.
 Chromium uses a custom disk cache format (blockfile or simple cache).
 This module parses both formats to recover cached web content metadata.
 """
-import struct, json, re, os, hashlib
+import struct, json, re
 from pathlib import Path
 from . import utils
 

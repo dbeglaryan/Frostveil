@@ -7,7 +7,7 @@ Analyzes installed browser extensions for:
 - Excessive host permissions
 - Background persistence
 """
-import json, zipfile, io
+import json, zipfile
 from pathlib import Path
 from . import utils, ioc_engine
 

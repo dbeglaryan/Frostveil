@@ -4,8 +4,10 @@ Frostveil PDF Report Generator — pure-Python forensic report using raw PDF 1.4
 No external dependencies. Generates a valid PDF file using direct object construction
 with built-in Helvetica font. Suitable for forensic documentation and court presentation.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+
+from .utils import VERSION
 
 
 class PDFWriter:
@@ -51,13 +53,14 @@ class PDFWriter:
         text = text.replace("\\", "\\\\")
         text = text.replace("(", "\\(")
         text = text.replace(")", "\\)")
-        # Strip non-latin1 characters since Helvetica only supports that range
+        # WinAnsi covers Western European text. Anything outside it is shown as a
+        # visible code such as <U+0414> so the reader knows a character was dropped.
         cleaned = []
         for ch in text:
             if ord(ch) < 256:
                 cleaned.append(ch)
             else:
-                cleaned.append("?")
+                cleaned.append(f"<U+{ord(ch):04X}>")
         return "".join(cleaned)
 
     def _flush_page(self):
@@ -65,7 +68,7 @@ class PDFWriter:
         if not self._page_started:
             return
         stream_text = "\n".join(self._current_stream)
-        stream_bytes = stream_text.encode("latin-1", errors="replace")
+        stream_bytes = stream_text.encode("cp1252", errors="replace")
 
         stream_obj = self._alloc_obj()
         page_obj = self._alloc_obj()
@@ -234,11 +237,11 @@ class PDFWriter:
         # Font objects
         all_objects.append((self._font_reg_obj,
             f"{self._font_reg_obj} 0 obj\n"
-            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\n"
+            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\n"
             f"endobj\n".encode("latin-1")))
         all_objects.append((self._font_bold_obj,
             f"{self._font_bold_obj} 0 obj\n"
-            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\n"
+            f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\n"
             f"endobj\n".encode("latin-1")))
 
         # Pages object
@@ -368,7 +371,7 @@ def generate(manifest, ioc_data=None, analysis_data=None, pwd_audit=None,
     total = manifest.get("total_artifacts", sum(counts.values()))
     errors = manifest.get("errors", [])
 
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     # ------------------------------------------------------------------
     # 1. Title Page
@@ -378,7 +381,7 @@ def generate(manifest, ioc_data=None, analysis_data=None, pwd_audit=None,
     pdf.add_title("FROSTVEIL FORENSIC REPORT")
     pdf.add_spacer(20)
     pdf.add_text(f"Generated: {now_str}")
-    pdf.add_text("Frostveil v2.0 - Browser Forensics & Penetration Testing Toolkit")
+    pdf.add_text(f"Frostveil v{VERSION} - Browser Forensics & Penetration Testing Toolkit")
     pdf.add_spacer(30)
     pdf.add_key_value("Hostname", meta.get("hostname", "N/A"))
     pdf.add_key_value("Username", meta.get("username", "N/A"))
@@ -573,7 +576,7 @@ def generate(manifest, ioc_data=None, analysis_data=None, pwd_audit=None,
     # ------------------------------------------------------------------
     pdf.add_heading("Disclaimer")
     pdf.add_text(
-        "This report was generated automatically by Frostveil v2.0. All data "
+        f"This report was generated automatically by Frostveil v{VERSION}. All data "
         "was collected from browser artifacts on the target system. The findings "
         "herein are based on automated analysis and should be reviewed by a "
         "qualified forensic examiner before being used as evidence. Chain-of-custody "

@@ -16,10 +16,8 @@ Only stdlib imports — no third-party dependencies.
 
 import json
 import uuid
-import hashlib
-import calendar
-from datetime import datetime, timezone
 from pathlib import Path
+from . import utils
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -36,21 +34,25 @@ def _stix_id(stype: str, seed: str) -> str:
 
 def _parse_iso_to_unix(iso_str: str):
     """Parse an ISO-8601 timestamp string to a Unix epoch integer, or None."""
-    if not iso_str:
-        return None
+    when = utils.parse_utc(iso_str)
+    return int(when.timestamp()) if when else None
+
+
+# Cookie values, passwords and similar live secrets never go into an interchange file
+_SECRET_KEYS = {"password", "value", "field_value", "match", "card_number", "cvv"}
+
+
+def _safe_extra(extra):
+    """The extra field as a dict with live secrets removed."""
     try:
-        # Handle both with and without trailing 'Z'
-        cleaned = iso_str.rstrip("Z")
-        dt = datetime.fromisoformat(cleaned).replace(tzinfo=timezone.utc)
-        return int(dt.timestamp())
-    except (ValueError, TypeError, OSError):
-        return None
+        data = json.loads(extra) if isinstance(extra, str) else dict(extra or {})
+    except (ValueError, TypeError):
+        return {}
+    return {k: v for k, v in data.items() if k not in _SECRET_KEYS}
 
 
 def _row_id(row: dict) -> str:
-    """Produce a stable hash string for a row (used as document _id, etc.)."""
-    blob = "|".join(str(row.get(k, "")) for k in ("browser", "artifact", "url", "title", "visit_time_utc", "profile"))
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+    return utils.row_id(row)
 
 
 def _write_json(data: dict, path: str) -> str:
@@ -63,7 +65,7 @@ def _write_json(data: dict, path: str) -> str:
 # 1. STIX 2.1 Bundle
 # ---------------------------------------------------------------------------
 
-def export_stix(rows: list, output_path: str = "frostveil_stix.json") -> str:
+def export_stix(rows: list, output_path: str = "frostveil_stix.json", ioc_data: dict = None) -> str:
     """Export artifact rows as a STIX 2.1 JSON bundle.
 
     Mapping:
@@ -97,9 +99,7 @@ def export_stix(rows: list, output_path: str = "frostveil_stix.json") -> str:
         extra = row.get("extra") or ""
         seed_base = f"{browser}|{artifact}|{url_val}|{title}|{visit_time}|{profile}"
 
-        timestamp = visit_time if visit_time else "1970-01-01T00:00:00.000Z"
-        if not timestamp.endswith("Z"):
-            timestamp += "Z"
+        timestamp = utils.iso_utc(visit_time)  # None when the record has no time
 
         if artifact in ("history", "urls", "visits"):
             # url SCO
@@ -111,51 +111,30 @@ def export_stix(rows: list, output_path: str = "frostveil_stix.json") -> str:
             }
             objects.append(url_obj)
 
-            # observed-data SDO
-            obs = {
-                "type": "observed-data",
-                "spec_version": "2.1",
-                "id": _stix_id("observed-data", seed_base),
-                "created": timestamp,
-                "modified": timestamp,
-                "first_observed": timestamp,
-                "last_observed": timestamp,
-                "number_observed": 1,
-                "created_by_ref": _FROSTVEIL_IDENTITY_ID,
-                "object_refs": [url_obj["id"]],
-                "x_frostveil_browser": browser,
-                "x_frostveil_profile": profile,
-                "x_frostveil_title": title,
-            }
-            objects.append(obs)
+            if timestamp:
+                objects.append({
+                    "type": "observed-data", "spec_version": "2.1",
+                    "id": _stix_id("observed-data", seed_base),
+                    "created": timestamp, "modified": timestamp,
+                    "first_observed": timestamp, "last_observed": timestamp,
+                    "number_observed": 1, "created_by_ref": _FROSTVEIL_IDENTITY_ID,
+                    "object_refs": [url_obj["id"]],
+                    "x_frostveil_browser": browser, "x_frostveil_profile": profile,
+                    "x_frostveil_title": title,
+                })
 
         elif artifact in ("cookies", "cookie"):
-            url_obj = {
-                "type": "url",
-                "spec_version": "2.1",
-                "id": _stix_id("url", seed_base),
-                "value": url_val,
-                "extensions": {
-                    "x-frostveil-cookie": {
-                        "browser": browser,
-                        "profile": profile,
-                        "extra": extra,
-                    }
-                },
-            }
-            objects.append(url_obj)
+            host = url_val.lstrip(".")  # cookie hosts are stored as ".example.com"
+            objects.append({
+                "type": "domain-name", "spec_version": "2.1",
+                "id": _stix_id("domain-name", seed_base),
+                "value": host or "unknown.invalid",
+                "x_frostveil_browser": browser, "x_frostveil_profile": profile,
+                "x_frostveil_cookie": _safe_extra(extra),  # value removed
+            })
 
-        elif artifact in ("logins", "credentials", "saved_logins"):
-            # Extract username from extra or title
-            username = ""
-            if extra:
-                # extra may contain 'username: foo' or just be the username
-                if ":" in extra:
-                    username = extra.split(":", 1)[1].strip()
-                else:
-                    username = extra
-            elif title:
-                username = title
+        elif artifact in ("logins", "credentials", "saved_logins", "credential"):
+            username = title  # the credential row stores the user name in title
 
             # Derive domain from url
             domain = ""
@@ -244,18 +223,48 @@ def export_stix(rows: list, output_path: str = "frostveil_stix.json") -> str:
             }
             objects.append(obs)
 
+    for finding in _ioc_findings(ioc_data):
+        url_val = finding.get("url") or ""
+        if not url_val:
+            continue
+        pattern = "[url:value = '%s']" % url_val.replace("\\", "\\\\").replace("'", "\\'")
+        objects.append({
+            "type": "indicator", "spec_version": "2.1",
+            "id": _stix_id("indicator", "ioc|" + url_val + "|" + str(finding.get("type"))),
+            "created_by_ref": _FROSTVEIL_IDENTITY_ID,
+            "name": finding.get("type", "indicator"),
+            "description": finding.get("detail", ""),
+            "pattern": pattern, "pattern_type": "stix",
+            "indicator_types": ["anomalous-activity"],
+            "valid_from": "1970-01-01T00:00:00.000Z",
+        })
+
     bundle = {
         "type": "bundle",
-        "id": _stix_id("bundle", "frostveil-export"),
+        "id": "bundle--" + str(uuid.uuid4()),
         "objects": objects,
     }
-
     return _write_json(bundle, output_path)
+
+
+def _ioc_findings(ioc_data):
+    if not ioc_data:
+        return []
+    out = []
+    for key in ("critical_findings", "high_findings", "medium_findings"):
+        out.extend(ioc_data.get(key, []))
+    return out
 
 
 # ---------------------------------------------------------------------------
 # 2. Bodyfile / Mactime (Sleuthkit)
 # ---------------------------------------------------------------------------
+
+def _bodyfile_field(text):
+    """mactime splits every line on '|' and decodes %XX, so encode those bytes."""
+    return (str(text).replace("%", "%25").replace("|", "%7C")
+            .replace("\n", "%0A").replace("\r", "%0D"))
+
 
 def export_bodyfile(rows: list, output_path: str = "frostveil_bodyfile.txt") -> str:
     """Export timed artifacts to bodyfile format for mactime / Sleuthkit.
@@ -281,7 +290,7 @@ def export_bodyfile(rows: list, output_path: str = "frostveil_bodyfile.txt") -> 
             name_parts.append(title)
         if url_val:
             name_parts.append(url_val)
-        name = " ".join(name_parts)
+        name = _bodyfile_field(" ".join(name_parts))
 
         # MD5|name|inode|mode|UID|GID|size|atime|mtime|ctime|crtime
         line = f"0|{name}|0||0|0|0|{ts}|{ts}|{ts}|{ts}"
@@ -328,7 +337,7 @@ def export_case(rows: list, output_path: str = "frostveil_case.json") -> str:
         "@id": f"kb:{uuid.uuid5(_FROSTVEIL_NAMESPACE, 'frostveil-tool')}",
         "@type": "uco-core:Tool",
         "uco-core:name": "Frostveil",
-        "uco-core:version": "2.0.0",
+        "uco-core:version": utils.VERSION,
     }
     graph_objects.append(tool)
 
@@ -343,12 +352,8 @@ def export_case(rows: list, output_path: str = "frostveil_case.json") -> str:
         seed_base = f"{browser}|{artifact}|{url_val}|{title}|{visit_time}|{profile}"
         obj_id = f"kb:{uuid.uuid5(_FROSTVEIL_NAMESPACE, seed_base)}"
 
-        if artifact in ("logins", "credentials", "saved_logins"):
-            username = ""
-            if extra:
-                username = extra.split(":", 1)[-1].strip() if ":" in extra else extra
-            elif title:
-                username = title
+        if artifact in ("logins", "credentials", "saved_logins", "credential"):
+            username = title
 
             obj = {
                 "@id": obj_id,
@@ -385,11 +390,9 @@ def export_case(rows: list, output_path: str = "frostveil_case.json") -> str:
                 "uco-core:description": f"{artifact} from {browser} (profile: {profile})",
             }
 
-        if visit_time:
-            obj["uco-observable:observableCreatedTime"] = {
-                "@type": "xsd:dateTime",
-                "@value": visit_time if visit_time.endswith("Z") else visit_time + "Z",
-            }
+        stamp = utils.iso_utc(visit_time)
+        if stamp:
+            obj["uco-observable:observableCreatedTime"] = {"@type": "xsd:dateTime", "@value": stamp}
 
         graph_objects.append(obj)
 
@@ -407,11 +410,8 @@ def export_case(rows: list, output_path: str = "frostveil_case.json") -> str:
 # 4. Elasticsearch Bulk API (NDJSON)
 # ---------------------------------------------------------------------------
 
-def export_elasticsearch(
-    rows: list,
-    index_name: str = "frostveil",
-    output_path: str = "frostveil_es_bulk.ndjson",
-) -> str:
+def export_elasticsearch(rows: list, output_path: str = "frostveil_es_bulk.ndjson",
+                         index_name: str = "frostveil") -> str:
     """Export artifacts to Elasticsearch bulk API NDJSON format.
 
     Each entry consists of two lines:
@@ -424,13 +424,8 @@ def export_elasticsearch(
         action = {"index": {"_index": index_name, "_id": doc_id}}
 
         source = dict(row)
-        # Add @timestamp from visit_time_utc
-        visit_time = row.get("visit_time_utc") or ""
-        if visit_time:
-            ts = visit_time if visit_time.endswith("Z") else visit_time + "Z"
-        else:
-            ts = None
-        source["@timestamp"] = ts
+        source["extra"] = json.dumps(_safe_extra(row.get("extra")))  # secrets removed
+        source["@timestamp"] = utils.iso_utc(row.get("visit_time_utc"))
 
         lines.append(json.dumps(action, default=str))
         lines.append(json.dumps(source, default=str))

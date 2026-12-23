@@ -16,7 +16,6 @@ For authorized penetration testing and forensic investigations only.
 import json, re, base64, time
 from datetime import datetime, timezone
 from collections import defaultdict
-from . import utils
 
 
 # High-value session cookie names by service

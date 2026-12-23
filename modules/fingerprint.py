@@ -26,9 +26,8 @@ The reconstructed fingerprint can be used to:
 
 For authorized penetration testing and forensic investigations only.
 """
-import json, hashlib, re
+import json, hashlib
 from pathlib import Path
-from collections import defaultdict
 from . import utils
 
 
