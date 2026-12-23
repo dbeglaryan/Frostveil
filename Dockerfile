@@ -24,10 +24,13 @@ RUN mkdir -p /output && chown frostveil:frostveil /output
 USER frostveil
 
 # Default: show help
+# The container collects from browser data mounted at /data. The dashboard
+# (server.py) is a separate entry point; run it in the folder holding the case files.
 ENTRYPOINT ["python", "main.py"]
 CMD ["--help"]
 
 # Usage examples:
 #   docker build -t frostveil .
 #   docker run -v /path/to/browser/data:/data -v $(pwd)/output:/output frostveil --full --format json --out /output/evidence.json
-#   docker run -p 8080:8080 frostveil --dashboard --bind 0.0.0.0
+#   # view a case you already collected (mount the folder that holds case.json):
+#   docker run -p 8080:8080 -v $(pwd)/output:/output -w /output frostveil-dashboard

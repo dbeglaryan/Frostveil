@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empty views explain themselves instead of showing bare table headings
 - The dashboard is usable on a narrow window, prints on white paper, and remembers the view on reload
 - Secondary text meets the contrast rule, and the risky-downloads list shows only high-risk files
+- The installed package now contains the dashboard, so `frostveil-dashboard` works after `pip install`
+- Reports, exports, the bundle and the dashboard all show one version number
+- `.gitignore` covers every output format and keeps the test fixtures
+- CI builds the package and checks it installs and serves the dashboard
+- Corrected the Docker example and the dashboard feature list in the README
 - Visits, sessions and active days count every recorded visit, not only the last one per page, and other record types no longer count as visits
 - Times with and without a zone no longer stop the threat scan. One failing scan is recorded and the case is still saved
 - Expiry dates are no longer treated as activity

@@ -243,12 +243,11 @@ python server.py --data evidence.json --port 9090 --no-open
 ```
 
 The dashboard provides 26 views including:
-- Summary view with artifact counts and risk scores
-- Artifact browser with filtering by type and browser
-- Search across all extracted data
-- Timeline visualization
+- Summary view with artifact counts and risk scores, and a list of any source that could not be fully read
+- One view per artifact type, each a searchable, paged table
+- A search box across all extracted data
+- Timeline with activity-by-hour and activity-by-day charts
 - IOC and threat analysis results
-- Domain drill-down
 - Media history and site engagement views
 - Compromised credentials view
 - Windows artifacts view

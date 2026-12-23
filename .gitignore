@@ -134,3 +134,13 @@ private/
 !ui/
 !modules/
 !docs/
+
+# Case outputs in every format this tool can write
+*.jsonl
+*.sqlite
+*.db
+.env
+.env.*
+
+# But keep test fixtures, even if they look like outputs
+!tests/fixtures/**

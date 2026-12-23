@@ -45,11 +45,11 @@ frostveil = "main:main"
 frostveil-dashboard = "server:main"
 
 [tool.setuptools]
-packages = ["modules", "plugins"]
+packages = ["modules", "plugins", "ui"]
 py-modules = ["main", "server"]
 
 [tool.setuptools.package-data]
-"*" = ["ui/*.html", "ui/*.css", "ui/*.js", "plugins/*.py"]
+ui = ["*.html", "*.css", "*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
