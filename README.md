@@ -231,6 +231,8 @@ python main.py --credentials --user-password "P@ssw0rd" --format json --out evid
 
 Frostveil includes a local web dashboard for interactive analysis of extraction results. It is a single-page application served by Python's built-in HTTP server with no external dependencies.
 
+Open it with the full link printed in the terminal. The link is new each time the dashboard starts, and nothing can be read without it.
+
 ```bash
 # Launch after extraction
 python main.py --full --format json --out evidence.json --dashboard

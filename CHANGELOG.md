@@ -16,7 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run
+- Page titles and links from visited sites can no longer run code in the dashboard
+- Dashboard search works from every view, and its paging works
+- The Recovered, Cache and Favicons views show the records the extractors write
+- The dashboard says "not checked" instead of zero, and explains when records could not be loaded
 - Ordinary sites with an l, 1 or 0 in the name are no longer reported as phishing
+
+### Security
+- The dashboard opens only with a link that is new each time it starts. Other websites, other users and other host names are refused
+- The dashboard warns before it listens on the network
 
 ### Changed
 - Digits used as letters, such as `g00gle` or `paypa1`, are now checked against the site name, with or without `www`

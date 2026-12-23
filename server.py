@@ -10,60 +10,74 @@ Usage:
     python server.py --port 9090             # custom port
     python server.py --bind 0.0.0.0          # allow LAN access (careful)
 """
-import argparse, json, os, sys, webbrowser, threading, mimetypes
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+import argparse, hmac, json, os, secrets, sys, webbrowser, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
-
-# Ensure correct MIME types
-mimetypes.add_type("application/javascript", ".js")
-mimetypes.add_type("text/css", ".css")
 
 BASE_DIR = Path(__file__).parent
 UI_DIR = BASE_DIR / "ui"
 
 
-class FrostveilHandler(SimpleHTTPRequestHandler):
-    """Custom handler that serves the UI and provides API endpoints."""
+# The only files the dashboard serves
+UI_FILES = {
+    "/": ("index.html", "text/html"),
+    "/index.html": ("index.html", "text/html"),
+    "/app.js": ("app.js", "application/javascript"),
+    "/style.css": ("style.css", "text/css"),
+}
+
+# Stored page titles and links come from other people's websites. Even if one
+# slipped into the page as markup, this keeps the browser from running it.
+CONTENT_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                  "connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; "
+                  "frame-ancestors 'none'")
+
+
+class DashboardServer(ThreadingHTTPServer):
+    """One idle connection must not block the page, and two cases must not share a port."""
+    daemon_threads = True
+    # On Windows this option would let a second dashboard start on a port already in use
+    allow_reuse_address = os.name != "nt"
+
+    token = None
+    allowed_hosts = None  # None means any, used when listening on every network address
+
+
+class FrostveilHandler(BaseHTTPRequestHandler):
+    """Serves the UI and the JSON API."""
 
     data_cache = {}  # Class-level cache for loaded data
 
     def log_message(self, fmt, *args):
         # Quieter logging
-        if "/api/" in (args[0] if args else ""):
+        if args and "/api/" in str(args[0]):
             return
         super().log_message(fmt, *args)
 
     def do_GET(self):
+        allowed = self.server.allowed_hosts
+        if allowed is not None and self.headers.get("Host", "").lower() not in allowed:
+            self.send_error(403, "Forbidden")
+            return
+
         parsed = urlparse(self.path)
         path = parsed.path
 
-        # API routes
         if path.startswith("/api/"):
+            sent = self.headers.get("X-Frostveil-Token", "")
+            if not hmac.compare_digest(sent.encode("utf-8", "replace"), self.server.token.encode()):
+                self._json_response({"error": "open the dashboard with the link printed in the terminal"}, 401)
+                return
             self._handle_api(path, parsed)
-            return
-
-        # Serve UI files
-        if path == "/" or path == "/index.html":
-            self._serve_file(UI_DIR / "index.html", "text/html")
-        elif path == "/app.js":
-            self._serve_file(UI_DIR / "app.js", "application/javascript")
-        elif path == "/style.css":
-            self._serve_file(UI_DIR / "style.css", "text/css")
+        elif path in UI_FILES:
+            name, content_type = UI_FILES[path]
+            self._serve_file(UI_DIR / name, content_type)
+        elif path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
         else:
-            # Try serving from UI directory with safe path resolution
-            try:
-                file_path = (UI_DIR / path.lstrip("/")).resolve()
-                file_path.relative_to(UI_DIR.resolve())  # raises ValueError if outside UI_DIR
-                if file_path.exists() and file_path.is_file():
-                    content_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-                    self._serve_file(file_path, content_type)
-                else:
-                    # SPA fallback — serve index.html for client-side routing
-                    self._serve_file(UI_DIR / "index.html", "text/html")
-            except (ValueError, OSError):
-                # Path traversal attempt or invalid path
-                self.send_error(403, "Forbidden")
+            self.send_error(404, "Not found")
 
     def _handle_api(self, path, parsed):
         params = parse_qs(parsed.query)
@@ -71,13 +85,13 @@ class FrostveilHandler(SimpleHTTPRequestHandler):
         if path == "/api/artifacts":
             self._json_response(self._get_data("artifacts"))
         elif path == "/api/ioc":
-            self._json_response(self._get_data("ioc"))
+            self._json_response(self.data_cache.get("ioc"))
         elif path == "/api/analysis":
-            self._json_response(self._get_data("analysis"))
+            self._json_response(self.data_cache.get("analysis"))
         elif path == "/api/manifest":
-            self._json_response(self._get_data("manifest"))
+            self._json_response(self.data_cache.get("manifest"))
         elif path == "/api/timeline":
-            self._json_response(self._get_data("timeline"))
+            self._json_response(self.data_cache.get("timeline"))
         elif path == "/api/summary":
             self._json_response(self._build_summary())
         elif path == "/api/search":
@@ -157,13 +171,18 @@ class FrostveilHandler(SimpleHTTPRequestHandler):
                 results.append(r)
         return results
 
+    def _protective_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CONTENT_POLICY)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+
     def _json_response(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", len(body))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-cache")
+        self._protective_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -173,11 +192,26 @@ class FrostveilHandler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", f"{content_type}; charset=utf-8")
             self.send_header("Content-Length", len(data))
-            self.send_header("Cache-Control", "no-cache")
+            self._protective_headers()
             self.end_headers()
             self.wfile.write(data)
         except FileNotFoundError:
             self.send_error(404, f"File not found: {filepath.name}")
+
+
+def create_server(bind="127.0.0.1", port=8080):
+    """Start listening. Returns the server and the only link that opens it."""
+    srv = DashboardServer((bind, port), FrostveilHandler)
+    port = srv.server_port
+    srv.token = secrets.token_urlsafe(24)
+    everywhere = bind in ("", "0.0.0.0", "::")
+    if not everywhere:
+        srv.allowed_hosts = {f"{h}:{port}" for h in (bind.lower(), "127.0.0.1", "localhost")}
+    if bind not in ("127.0.0.1", "localhost"):
+        print(f"[!] WARNING: other computers on the network can reach this dashboard on {bind}.")
+        print("    The connection is not encrypted. Anyone with the full link below can read every record.")
+    # Browsers never send the part after "#" to a server, so it stays out of logs
+    return srv, f"http://{'127.0.0.1' if everywhere else bind}:{port}/#token={srv.token}"
 
 
 def load_data(data_file=None):
@@ -250,8 +284,12 @@ def main():
         print("    python server.py --data /path/to/artifacts.json")
         sys.exit(1)
 
-    server = HTTPServer((args.bind, args.port), FrostveilHandler)
-    url = f"http://{args.bind}:{args.port}"
+    try:
+        server, url = create_server(args.bind, args.port)
+    except OSError as e:
+        print(f"[!] Could not start on port {args.port}: {e}")
+        print("    Another dashboard may be open. Close it or choose another port with --port.")
+        sys.exit(1)
 
     print(f"\n{'='*50}")
     print(f"  FROSTVEIL DASHBOARD")

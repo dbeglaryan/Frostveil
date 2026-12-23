@@ -721,13 +721,16 @@ def main():
 
     # Dashboard
     if args.dashboard:
-        if not quiet: print(f"[*] Dashboard: http://127.0.0.1:{args.dashboard_port}")
-        from server import load_data, FrostveilHandler
-        from http.server import HTTPServer
+        from server import load_data, create_server
         import webbrowser, threading
         load_data(args.out if args.format == "json" else None)
-        srv = HTTPServer(("127.0.0.1", args.dashboard_port), FrostveilHandler)
-        threading.Timer(0.5, lambda: webbrowser.open(f"http://127.0.0.1:{args.dashboard_port}")).start()
+        try:
+            srv, url = create_server("127.0.0.1", args.dashboard_port)
+        except OSError as e:
+            print(f"[!] Could not start the dashboard on port {args.dashboard_port}: {e}")
+            sys.exit(1)
+        print(f"[*] Dashboard: {url}")
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
         try:
             srv.serve_forever()
         except KeyboardInterrupt:
