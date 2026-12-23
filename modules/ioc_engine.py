@@ -166,10 +166,10 @@ def _is_dga_domain(domain: str) -> tuple:
 HOMOGLYPHS = {
     "a": ["а", "ɑ", "α"],  # Cyrillic a, Latin alpha, Greek alpha
     "e": ["е", "ε", "ё"],
-    "o": ["о", "ο", "0"],
+    "o": ["о", "ο"],
     "c": ["с", "ϲ"],
     "p": ["р", "ρ"],
-    "i": ["і", "ι", "1", "l"],
+    "i": ["і", "ι"],
     "d": ["ԁ", "ɗ"],
     "g": ["ɡ", "ǥ"],
     "n": ["ɴ", "η"],
@@ -179,13 +179,24 @@ HOMOGLYPHS = {
     "y": ["у", "γ"],
 }
 
+_REAL_LETTER = {fake: real for real, fakes in HOMOGLYPHS.items() for fake in fakes}
+
 def _detect_homoglyphs(domain: str) -> list:
     """Detect homoglyph characters in domain that could indicate phishing."""
     findings = []
-    for char in domain:
-        for real_char, fakes in HOMOGLYPHS.items():
-            if char in fakes:
-                findings.append(f"homoglyph '{char}' looks like '{real_char}'")
+    for label in domain.lower().split("."):
+        if label.startswith("xn--"):
+            try:
+                label = label[4:].encode("ascii").decode("punycode")
+            except UnicodeError:
+                continue
+        fakes = {c: _REAL_LETTER[c] for c in label if c in _REAL_LETTER}
+        # A name written wholly in another alphabet is normal. It is suspicious when
+        # look-alikes are mixed with Latin letters, or when it reads as a known brand.
+        mixed = any("a" <= c <= "z" for c in label)
+        reads_as = "".join(_REAL_LETTER.get(c, c) for c in label)
+        if fakes and (mixed or reads_as in TOP_DOMAINS_FOR_TYPOSQUAT):
+            findings.extend(f"homoglyph '{c}' looks like '{real}'" for c, real in fakes.items())
     return findings
 
 TOP_DOMAINS_FOR_TYPOSQUAT = [
@@ -194,15 +205,28 @@ TOP_DOMAINS_FOR_TYPOSQUAT = [
     "outlook", "dropbox", "chase", "wellsfargo", "bankofamerica",
 ]
 
+def _site_name(domain: str) -> str:
+    """The registered name: "google" for www.google.com and www.google.co.uk."""
+    labels = domain.split(".")
+    if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "org", "net", "ac", "gov"):
+        return labels[-3]
+    return labels[-2] if len(labels) > 1 else labels[0]
+
+def _is_whitelisted(domain: str) -> bool:
+    return any(domain == d or domain.endswith("." + d) for d in WHITELIST_DOMAINS)
+
 def _detect_typosquat(domain: str) -> list:
     """Detect possible typosquatting of popular domains."""
     findings = []
-    label = domain.split(".")[0].lower()
+    label = _site_name(domain.lower())
+    if label in TOP_DOMAINS_FOR_TYPOSQUAT:
+        return findings
+    # Digits that imitate letters, as in g00gle or paypa1
+    spelled = {label.replace("0", "o").replace("1", one) for one in ("l", "i")}
     for target in TOP_DOMAINS_FOR_TYPOSQUAT:
-        if label == target:
-            continue
         dist = _levenshtein(label, target)
-        if 1 <= dist <= 2:
+        # Two changes in a short name reach ordinary words, such as chess and chase
+        if target in spelled or dist <= (2 if len(target) > 6 else 1):
             findings.append(f"possible typosquat of '{target}' (edit_distance={dist})")
     return findings
 
@@ -329,7 +353,7 @@ def scan_url(url: str) -> list:
     try:
         parsed = urlparse(url)
         domain = parsed.netloc.lower().split(":")[0]  # Strip port
-        if domain and domain not in WHITELIST_DOMAINS:
+        if domain and not _is_whitelisted(domain):
             # DGA detection
             is_dga, score, reason = _is_dga_domain(domain)
             if is_dga:
