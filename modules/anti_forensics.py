@@ -11,7 +11,7 @@ Identifies:
 """
 import json, os, stat
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from . import utils
 
 def detect(browser, path: Path, meta):
@@ -35,16 +35,14 @@ def detect_timestamp_anomalies(all_rows: list, meta: dict) -> list:
         ts = r.get("visit_time_utc")
         if not ts:
             continue
-        try:
-            dt = datetime.fromisoformat(ts.replace("Z", ""))
+        dt = utils.parse_utc(ts)
+        if dt:
             timestamps.append((dt, r))
-        except Exception:
-            continue
 
     if not timestamps:
         return findings
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     timestamps.sort(key=lambda x: x[0])
 
     # Detect future timestamps
@@ -157,8 +155,8 @@ def _detect_chromium_clearing(browser, path, meta, rows):
         # Heuristic: very low count for an old profile suggests clearing
         if url_count < 50 and profile_created:
             try:
-                created_dt = datetime.fromisoformat(profile_created.replace("Z", ""))
-                age_days = (datetime.utcnow() - created_dt).days
+                created_dt = utils.parse_utc(profile_created)
+                age_days = (datetime.now(timezone.utc) - created_dt).days
                 if age_days > 30 and url_count < 50:
                     rows.append({
                         **meta, "browser": browser, "artifact": "anti_forensics",

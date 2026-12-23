@@ -6,7 +6,6 @@ This module parses both formats to recover cached web content metadata.
 """
 import struct, json, re, os, hashlib
 from pathlib import Path
-from datetime import datetime
 from . import utils
 
 def extract(browser, path: Path, meta) -> list:
@@ -176,7 +175,7 @@ def _file_time_to_iso(filepath: Path) -> str:
     """Convert file modification time to ISO format."""
     try:
         mtime = filepath.stat().st_mtime
-        return datetime.utcfromtimestamp(mtime).isoformat()
+        return utils.utc_from_seconds(mtime)
     except Exception:
         return None
 
@@ -265,7 +264,7 @@ def _parse_firefox_cache_entry(filepath: Path) -> dict:
             "url": url,
             "size": len(data),
             "fetch_count": fetch_count,
-            "timestamp": datetime.utcfromtimestamp(last_fetched).isoformat() if last_fetched else None,
+            "timestamp": utils.utc_from_seconds(last_fetched),
         }
 
         _parse_http_headers(data[:4096], result)

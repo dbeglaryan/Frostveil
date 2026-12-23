@@ -107,6 +107,7 @@ def generate(manifest, ioc_report=None, analysis=None):
             md.append(f"- **Unique domains**: {domain_intel.get('unique_domains', 0):,}")
             md.append(f"- **Browsing diversity**: {domain_intel.get('diversity_score', 0)} bits")
             md.append(f"- **One-time domains**: {domain_intel.get('one_time_domains_count', 0):,}")
+            md.append(f"- **Based on**: {domain_intel.get('basis', 'unknown')}")
             md.append("")
             top = domain_intel.get("top_50_domains", [])[:15]
             if top:
@@ -127,6 +128,7 @@ def generate(manifest, ioc_report=None, analysis=None):
             md.append(f"- **Avg duration**: {sessions.get('avg_duration_minutes', 0)} min")
             md.append(f"- **Avg pages/session**: {sessions.get('avg_pages_per_session', 0)}")
             md.append(f"- **Longest session**: {sessions.get('longest_session_minutes', 0)} min")
+            md.append(f"- **Based on**: {sessions.get('basis', 'unknown')}")
             md.append("")
 
         # Credential analysis
@@ -137,12 +139,12 @@ def generate(manifest, ioc_report=None, analysis=None):
             md.append(f"- **Total saved credentials**: {creds['total_credentials']}")
             md.append(f"- **Unique domains**: {creds.get('unique_domains', 0)}")
             md.append(f"- **Decrypted**: {creds.get('decrypted_count', 0)}")
-            md.append(f"- **Password reuse detected**: {'YES' if creds.get('reuse_risk') else 'No'}")
+            md.append(f"- **Usernames used on several sites**: {len(creds.get('shared_usernames', {}))}")
             md.append("")
-            if creds.get("reused_usernames"):
-                md.append("**Reused credentials (cross-site):**")
+            if creds.get("shared_usernames"):
+                md.append("**Same username on several sites** (passwords are compared only by the password audit):")
                 md.append("")
-                for user, domains in list(creds["reused_usernames"].items())[:10]:
+                for user, domains in list(creds["shared_usernames"].items())[:10]:
                     md.append(f"- `{user}` used on: {', '.join(domains[:5])}")
                 md.append("")
 
@@ -167,7 +169,10 @@ def generate(manifest, ioc_report=None, analysis=None):
         if privacy:
             md.append("### Privacy Exposure Score")
             md.append("")
-            md.append(f"**Overall exposure**: {privacy.get('overall_exposure_score', 0)}/100")
+            md.append(f"**Overall exposure**: {privacy.get('overall_exposure_score', 0)}/100 (highest category)")
+            if privacy.get("not_collected"):
+                md.append("")
+                md.append(f"**Not collected**: {', '.join(privacy['not_collected'])}")
             md.append("")
             cats = privacy.get("category_scores", {})
             if cats:

@@ -447,6 +447,7 @@ function renderOverview(el) {
               <span class="exposure-score" style="color:${color}">${score}</span>
             </div>`;
           }).join("")}
+          ${privacy.not_collected?.length ? `<p class="dim" style="margin-top:8px">Not collected: ${escapeHtml(privacy.not_collected.join(", ").replace(/_/g, " "))}</p>` : ""}
         </div>` : ""}
 
         <div class="card">
@@ -553,11 +554,11 @@ function renderCredentials(el) {
 
   let html = `<div class="section-title">Saved Credentials <span class="count">${total} found</span></div>`;
 
-  if (credAnalysis.reuse_risk) {
-    html += `<div class="card" style="border-color:var(--red)">
-      <div class="card-header" style="color:var(--red)">Password Reuse Detected</div>
-      <p style="color:var(--text);margin-bottom:8px">The following usernames are reused across multiple domains:</p>
-      ${Object.entries(credAnalysis.reused_usernames || {}).map(([user, domains]) =>
+  if (Object.keys(credAnalysis.shared_usernames || {}).length) {
+    html += `<div class="card">
+      <div class="card-header">Same username on several sites</div>
+      <p style="color:var(--text);margin-bottom:8px">This says nothing about the passwords. Run <span class="mono">--password-audit</span> to compare them.</p>
+      ${Object.entries(credAnalysis.shared_usernames).map(([user, domains]) =>
         `<div style="margin-bottom:4px"><span class="mono" style="color:var(--orange)">${escapeHtml(user)}</span>
          <span class="dim"> used on: ${domains.map(d => escapeHtml(d)).join(", ")}</span></div>`
       ).join("")}
@@ -941,7 +942,8 @@ function renderSessions(el) {
       <div class="metric"><div class="metric-value">${escapeHtml(sessAnalysis.avg_duration_minutes)}</div><div class="metric-label">Avg Duration (min)</div></div>
       <div class="metric"><div class="metric-value">${escapeHtml(sessAnalysis.avg_pages_per_session)}</div><div class="metric-label">Avg Pages/Session</div></div>
       <div class="metric"><div class="metric-value orange">${escapeHtml(sessAnalysis.longest_session_minutes)}</div><div class="metric-label">Longest (min)</div></div>
-    </div>`;
+    </div>
+    <p class="dim" style="margin-bottom:12px">Based on: ${escapeHtml(sessAnalysis.basis || "unknown")}</p>`;
   }
 
   html += `<div class="card"><table class="data-table">

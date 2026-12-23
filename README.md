@@ -27,7 +27,7 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 
 ### Advanced Forensics
 - **Deleted record recovery** -- carves SQLite WAL files, journals, and freelist pages to recover erased history, cookies, and credentials
-- **Favicon forensics** -- detects ghost visits (favicon exists but history was cleared)
+- **Favicon forensics** -- finds pages with a stored icon but no history entry, a lead that history expired or was cleared
 - **Cache forensics** -- extracts cached pages, images, and resources
 - **Deep extraction** -- top sites, shortcuts, URL predictions, and typed URLs
 - **Anti-forensics detection** -- identifies history clearing, timestamp anomalies, selective deletion, and database vacuum indicators
@@ -37,7 +37,7 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 
 ### Threat Intelligence and Analysis
 - **IOC engine** -- regex-based threat pattern matching, DGA domain detection via Shannon entropy, homoglyph/typosquatting detection, behavioral anomaly analysis, and data exfiltration heuristics
-- **Forensic analyzer** -- cross-artifact correlation, session reconstruction, domain frequency analysis, credential reuse detection, download risk scoring, and privacy exposure assessment
+- **Forensic analyzer** -- cross-artifact correlation, session reconstruction, domain frequency analysis, usernames shared between sites, download risk scoring, and privacy exposure assessment
 - **Password audit** -- entropy scoring, pattern detection (keyboard walks, sequences, dates), common password matching, and reuse matrix
 
 ### Security Assessment
@@ -166,7 +166,7 @@ python main.py --credentials --user-password "P@ssw0rd" --format json --out evid
 | `--network`         | WiFi profiles, DNS cache, ARP table          |
 | `--anti-forensics`  | Detect history clearing and tampering        |
 | `--recover`         | Recover deleted records from WAL/freelist    |
-| `--favicons`        | Favicon forensics and ghost visit detection  |
+| `--favicons`        | Favicons, and icons without a history entry  |
 | `--cache`           | Cache forensics (cached pages and images)    |
 | `--deep`            | Deep extraction (top sites, shortcuts, predictions) |
 | `--prefs`           | Mine browser preferences and settings        |

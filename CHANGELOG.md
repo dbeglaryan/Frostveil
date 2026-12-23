@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard search works from every view, and its paging works
 - The Recovered, Cache and Favicons views show the records the extractors write
 - The dashboard says "not checked" instead of zero, and explains when records could not be loaded
+- Visits, sessions and active days count every recorded visit, not only the last one per page, and other record types no longer count as visits
+- Times with and without a zone no longer stop the threat scan. One failing scan is recorded and the case is still saved
+- Expiry dates are no longer treated as activity
+- Night activity uses the computer's local time and history only
+- A shared username is no longer called password reuse
+- An icon without a history entry is reported as a low-confidence lead, compared within its own profile
 - Ordinary sites with an l, 1 or 0 in the name are no longer reported as phishing
 
 ### Security
@@ -27,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard warns before it listens on the network
 
 ### Changed
+- Privacy exposure is the highest category, not an average, and names what was not collected
+- `analysis_report.json`: `reuse_risk` and `reused_usernames` are replaced by `shared_usernames`
 - Digits used as letters, such as `g00gle` or `paypa1`, are now checked against the site name, with or without `www`
 - Short brand names allow one changed letter, so ordinary words are less likely to be flagged
 

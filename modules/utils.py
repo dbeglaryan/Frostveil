@@ -19,6 +19,25 @@ def utc_from_unix(ts):
     except (OSError, ValueError, OverflowError, TypeError):
         return None
 
+def utc_from_seconds(ts):
+    """Seconds since 1970 as UTC text, always with the zone."""
+    if not ts:
+        return None
+    try:
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+    except (OSError, ValueError, OverflowError, TypeError):
+        return None
+
+def parse_utc(text):
+    """Any stored time as an aware UTC datetime, or None. Times without a zone are UTC."""
+    try:
+        when = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        return when.replace(tzinfo=timezone.utc)
+    return when.astimezone(timezone.utc)
+
 # ---- Hashing ----
 def sha256_file(path: Path):
     h = hashlib.sha256()
@@ -37,6 +56,7 @@ def get_metadata():
         "username": getpass.getuser(),
         "os": platform.platform(),
         "acquired_utc": datetime.now(timezone.utc).isoformat(),
+        "local_timezone": datetime.now().astimezone().tzname(),
     }
     # Extended metadata for forensic context
     try:
@@ -100,11 +120,13 @@ def sign_manifest(path):
 _issues = []
 _issues_lock = threading.Lock()
 
-def record_issue(extractor, source, error):
+def record_issue(extractor, source, error, status=None):
     """Remember a source that could not be read, so the results never look complete when they are not."""
     text = str(error)
     lower = text.lower()
-    if isinstance(error, PermissionError) or "database is locked" in lower:
+    if status:
+        pass
+    elif isinstance(error, PermissionError) or "database is locked" in lower:
         status = "locked"
     elif _is_empty_file(source):
         status = "empty"

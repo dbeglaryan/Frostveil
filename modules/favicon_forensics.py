@@ -116,11 +116,12 @@ def _extract_firefox_favicons(path, meta, rows):
                     "url": page_url,
                     "title": icon_url or "",
                     "visit_count": None,
-                    "visit_time_utc": utils.utc_from_unix(expire_ms * 1000) if expire_ms else None,
+                    "visit_time_utc": None,  # Firefox keeps only the date the icon expires
                     "extra": json.dumps({
                         "icon_url": icon_url,
                         "width": width,
                         "data_size": data_size or 0,
+                        "icon_expires": utils.utc_from_unix(expire_ms * 1000) if expire_ms else None,
                     })
                 })
 
@@ -130,30 +131,42 @@ def _extract_firefox_favicons(path, meta, rows):
             utils.record_issue("favicon_forensics", fav_db, e)
 
 
-def cross_reference_with_history(favicon_rows: list, history_rows: list) -> list:
+def cross_reference_with_history(favicon_rows: list, all_rows: list) -> list:
     """
-    Find favicons for sites NOT in history — proves visits after history clearing.
-    This is the killer feature: evidence the user tried to erase.
+    Find pages with a stored icon but no history entry in the same profile.
+
+    This is a lead, not proof of deletion: browsers expire old history by
+    themselves and keep icons for longer.
     """
-    history_urls = set()
-    for r in history_rows:
+    history, bookmarks = {}, set()
+    for r in all_rows:
+        profile = (r.get("browser"), r.get("profile"))
         if r.get("artifact") == "history":
-            history_urls.add(r.get("url", ""))
+            history.setdefault(profile, set()).add(r.get("url", ""))
+        elif r.get("artifact") == "bookmark":
+            bookmarks.add((profile, r.get("url", "")))
 
-    ghost_visits = []
+    leads = []
     for r in favicon_rows:
-        if r.get("artifact") == "favicon":
-            url = r.get("url", "")
-            if url and url not in history_urls:
-                ghost = dict(r)
-                ghost["artifact"] = "ghost_visit"
-                try:
-                    extra = json.loads(ghost.get("extra", "{}"))
-                    extra["evidence"] = "favicon_exists_but_history_cleared"
-                    extra["forensic_significance"] = "HIGH"
-                    ghost["extra"] = json.dumps(extra)
-                except Exception:
-                    pass
-                ghost_visits.append(ghost)
-
-    return ghost_visits
+        url = r.get("url", "")
+        profile = (r.get("browser"), r.get("profile"))
+        if r.get("artifact") != "favicon" or not url:
+            continue
+        if profile not in history:
+            utils.record_issue("favicon comparison", r.get("profile"),
+                               "no history was read for this profile, so icons could not be compared", "not_assessed")
+            continue
+        if url in history[profile] or (profile, url) in bookmarks:
+            continue
+        lead = dict(r)
+        lead["artifact"] = "ghost_visit"
+        try:
+            extra = json.loads(lead.get("extra") or "{}")
+        except ValueError:
+            extra = {}
+        extra["evidence"] = "favicon_without_history_match"
+        extra["forensic_significance"] = "LOW"
+        extra["possible_reasons"] = "history expired by itself, single entry removed, or history cleared"
+        lead["extra"] = json.dumps(extra)
+        leads.append(lead)
+    return leads

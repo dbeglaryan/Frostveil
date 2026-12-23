@@ -111,7 +111,7 @@ def main():
     feat_g.add_argument("--network", action="store_true", help="WiFi profiles, DNS cache, ARP table")
     feat_g.add_argument("--anti-forensics", action="store_true", help="Detect data clearing/tampering")
     feat_g.add_argument("--recover", action="store_true", help="Recover deleted records (WAL/freelist)")
-    feat_g.add_argument("--favicons", action="store_true", help="Favicon forensics (ghost visits)")
+    feat_g.add_argument("--favicons", action="store_true", help="Favicon forensics (icons without a history entry)")
     feat_g.add_argument("--cache", action="store_true", help="Cache forensics (cached pages/images)")
     feat_g.add_argument("--deep", action="store_true", help="Deep extraction (top sites, shortcuts, predictions)")
     feat_g.add_argument("--prefs", action="store_true", help="Mine browser preferences/settings")
@@ -284,7 +284,7 @@ def main():
 
     # Favicon forensics
     if args.favicons:
-        if not quiet: print("[*] Extracting favicons (ghost visit detection)...")
+        if not quiet: print("[*] Extracting favicons and comparing them with history...")
         fav_rows = []
         for b, paths in browsers.items():
             bt = engine.resolve_browser_type(b)
@@ -298,7 +298,7 @@ def main():
         ghost = favicon_forensics.cross_reference_with_history(fav_rows, all_rows)
         all_rows.extend(ghost)
         if ghost and not quiet:
-            print(f"    [!] {len(ghost)} ghost visits detected (favicon exists, history cleared)")
+            print(f"    {len(ghost)} pages have an icon but no history entry (history may have expired or been cleared)")
 
     # Cache forensics
     if args.cache:
@@ -468,10 +468,20 @@ def main():
     # =====================================================================
     # PHASE 4: Analysis
     # =====================================================================
+    def attempt(name, scan, *data):
+        """One failing scan must not lose the case. Record it and carry on."""
+        try:
+            return scan(*data)
+        except Exception as e:
+            errors.append(f"ERROR {name}: {e}")
+            utils.log_line(f"ERROR {name}: {e}")
+            return None
+
     ioc_data = None
     if args.ioc_scan:
         if not quiet: print("[*] IOC/threat intelligence scan...")
-        ioc_data = ioc_engine.analyze_all(all_rows)
+        ioc_data = attempt("threat scan", ioc_engine.analyze_all, all_rows)
+    if ioc_data is not None:
         ioc_path = Path("ioc_report.json")
         with open(ioc_path, "w", encoding="utf-8") as f:
             json.dump(ioc_data, f, indent=2, ensure_ascii=False)
@@ -484,7 +494,11 @@ def main():
     analysis_data = None
     if args.analyze:
         if not quiet: print("[*] Forensic analysis engine...")
-        analysis_data = analyzer.full_analysis(all_rows)
+        visits = [v for b, paths in browsers.items() for p in paths
+                  for v in history.extract_visits(engine.resolve_browser_type(b), p)]
+        collected = {name for name in ("credentials", "autofill", "localstorage") if getattr(args, name)}
+        analysis_data = attempt("analysis", analyzer.full_analysis, all_rows, visits, collected)
+    if analysis_data is not None:
         with open("analysis_report.json", "w", encoding="utf-8") as f:
             json.dump(analysis_data, f, indent=2, ensure_ascii=False, default=str)
         outputs.append(Path("analysis_report.json"))
@@ -496,13 +510,14 @@ def main():
             if si.get("total_sessions"): print(f"    Sessions: {si['total_sessions']:,}")
             if di.get("unique_domains"): print(f"    Domains: {di['unique_domains']:,}")
             if ci.get("total_credentials"): print(f"    Credentials: {ci['total_credentials']}")
-            if ci.get("reuse_risk"): print(f"    [!] Password reuse across {len(ci.get('reused_usernames',{}))} accounts")
-            if pi.get("overall_exposure_score"): print(f"    Privacy exposure: {pi['overall_exposure_score']}/100")
+            if ci.get("shared_usernames"): print(f"    Usernames used on several sites: {len(ci['shared_usernames'])}")
+            if pi.get("overall_exposure_score"): print(f"    Privacy exposure: {pi['overall_exposure_score']}/100 (highest category)")
 
     pwd_audit = None
     if args.password_audit:
         if not quiet: print("[*] Password audit...")
-        pwd_audit = password_audit.analyze_all(all_rows)
+        pwd_audit = attempt("password audit", password_audit.analyze_all, all_rows)
+    if pwd_audit is not None:
         with open("password_audit.json", "w", encoding="utf-8") as f:
             json.dump(pwd_audit, f, indent=2, ensure_ascii=False, default=str)
         outputs.append(Path("password_audit.json"))

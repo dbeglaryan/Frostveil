@@ -6,23 +6,42 @@ Implements:
 - Cross-artifact correlation (link history → downloads → credentials)
 - Domain frequency analysis (most visited, unique per-day)
 - Session reconstruction (browsing sessions from time gaps)
-- Credential reuse detection
+- Usernames shared between sites
 - Download risk assessment
 - Privacy exposure scoring
 """
 import json, re, collections, math
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import urlparse
 from . import utils
 
-def full_analysis(rows: list) -> dict:
-    """Run all analysis passes on collected artifacts. Returns analysis report."""
+def full_analysis(rows: list, visits: list = None, collected: set = None) -> dict:
+    """
+    Run all analysis passes on collected artifacts. Returns analysis report.
+
+    visits: every recorded visit, from history.extract_visits. Without it, visit
+            figures rest on the last visit of each page and are too low.
+    collected: names of the optional extractors that ran.
+    """
+    pages = [r for r in rows if r.get("artifact") == "history"]
+    if visits:
+        basis = "every recorded visit"
+        # A profile whose visit list could not be read still counts, by its last visits
+        read = {(v.get("browser"), v.get("profile")) for v in visits}
+        rest = [r for r in pages if (r.get("browser"), r.get("profile")) not in read]
+        if rest:
+            missing = len({(r.get("browser"), r.get("profile")) for r in rest})
+            visits = visits + rest
+            basis += f", except {missing} profile(s) where only the last visit of each page could be read"
+    else:
+        visits = pages
+        basis = "last visit of each page only, so sessions and active days are too low"
     report = {
-        "domain_intel": _domain_intelligence(rows),
-        "session_reconstruction": _reconstruct_sessions(rows),
+        "domain_intel": {**_domain_intelligence(visits), "basis": basis},
+        "session_reconstruction": {**_reconstruct_sessions(visits), "basis": basis},
         "credential_analysis": _analyze_credentials(rows),
         "download_analysis": _analyze_downloads(rows),
-        "privacy_exposure": _privacy_exposure(rows),
+        "privacy_exposure": _privacy_exposure(rows, collected),
         "cross_correlation": _cross_correlate(rows),
         "browser_fingerprint": _browser_fingerprint(rows),
     }
@@ -51,7 +70,8 @@ def _domain_intelligence(rows: list) -> dict:
         if not domain:
             continue
 
-        domain_visits[domain] += 1
+        count = r.get("visit_count", 1)  # present only on one-row-per-page history
+        domain_visits[domain] += count if isinstance(count, int) and count > 0 else 1
         if ts:
             if domain not in domain_first_seen or ts < domain_first_seen[domain]:
                 domain_first_seen[domain] = ts
@@ -101,11 +121,9 @@ def _reconstruct_sessions(rows: list) -> dict:
     for r in rows:
         ts = r.get("visit_time_utc")
         if ts and r.get("artifact") == "history":
-            try:
-                dt = datetime.fromisoformat(ts.replace("Z", ""))
+            dt = utils.parse_utc(ts)
+            if dt:
                 timed_rows.append((dt, r))
-            except Exception:
-                pass
 
     if not timed_rows:
         return {"sessions": [], "total_sessions": 0}
@@ -169,7 +187,7 @@ def _analyze_credentials(rows: list) -> dict:
     if not cred_rows:
         return {"total_credentials": 0}
 
-    # Detect password reuse (same password hash across different sites)
+    # Usernames only. Password reuse is measured by the password audit.
     domain_usernames = collections.defaultdict(set)
     username_domains = collections.defaultdict(set)
 
@@ -180,13 +198,12 @@ def _analyze_credentials(rows: list) -> dict:
             domain = urlparse(url).netloc.lower()
         except Exception:
             domain = url
-        if username:
+        if username and not username.startswith("<"):
             domain_usernames[domain].add(username)
             username_domains[username].add(domain)
 
-    # Find reused usernames across domains
-    reused_usernames = {u: list(domains) for u, domains in username_domains.items()
-                       if len(domains) > 1}
+    shared_usernames = {u: sorted(domains) for u, domains in username_domains.items()
+                        if len(domains) > 1}
 
     # Check for credential exposure in extra data
     decrypted_count = 0
@@ -201,8 +218,7 @@ def _analyze_credentials(rows: list) -> dict:
     return {
         "total_credentials": len(cred_rows),
         "unique_domains": len(domain_usernames),
-        "reused_usernames": reused_usernames,
-        "reuse_risk": len(reused_usernames) > 0,
+        "shared_usernames": shared_usernames,
         "decrypted_count": decrypted_count,
         "encrypted_count": encrypted_count,
     }
@@ -268,48 +284,39 @@ def _analyze_downloads(rows: list) -> dict:
 # Privacy exposure scoring
 # ---------------------------------------------------------------------------
 
-def _privacy_exposure(rows: list) -> dict:
-    """Calculate overall privacy exposure from collected artifacts."""
-    scores = {}
+# category: (artifact, records that give 100, extractor that must have run)
+_EXPOSURE = {
+    "browsing_history": ("history", 5000, None),
+    "tracking_cookies": ("cookie", 1000, None),
+    "download_history": ("download", 2000, None),
+    "stored_credentials": ("credential", 10, "credentials"),
+    "form_data": ("autofill", 500, "autofill"),
+    "financial_data": ("credit_card", 4, "autofill"),
+    "web_storage": ("localstorage", 1000, "localstorage"),
+}
 
-    # Count each artifact type
+def _privacy_exposure(rows: list, collected: set = None) -> dict:
+    """
+    How much personal data was found, per category, from 0 to 100.
+
+    The overall figure is the highest category, not an average: ten saved
+    passwords are not less serious because no web storage was found.
+    """
     artifact_counts = collections.Counter(r.get("artifact") for r in rows)
-    total_rows = len(rows)
-
-    # History exposure
-    history_count = artifact_counts.get("history", 0)
-    scores["browsing_history"] = min(100, history_count // 50)
-
-    # Cookie exposure
-    cookie_count = artifact_counts.get("cookie", 0)
-    scores["tracking_cookies"] = min(100, cookie_count // 10)
-
-    # Credential exposure
-    cred_count = artifact_counts.get("credential", 0)
-    scores["stored_credentials"] = min(100, cred_count * 10)
-
-    # Autofill exposure
-    autofill_count = artifact_counts.get("autofill", 0)
-    scores["form_data"] = min(100, autofill_count // 5)
-
-    # Credit card exposure
-    cc_count = artifact_counts.get("credit_card", 0)
-    scores["financial_data"] = min(100, cc_count * 25)
-
-    # LocalStorage exposure
-    ls_count = artifact_counts.get("localstorage", 0)
-    scores["web_storage"] = min(100, ls_count // 10)
-
-    # Downloads exposure
-    dl_count = artifact_counts.get("download", 0)
-    scores["download_history"] = min(100, dl_count // 20)
-
-    overall = sum(scores.values()) / max(len(scores), 1)
+    scores, not_collected = {}, []
+    for category, (artifact, full, extractor) in _EXPOSURE.items():
+        count = artifact_counts.get(artifact, 0)
+        if extractor and not count and extractor not in (collected or ()):
+            not_collected.append(category)
+        else:
+            scores[category] = min(100, math.ceil(count * 100 / full))
 
     return {
-        "overall_exposure_score": round(overall, 1),
+        "overall_exposure_score": max(scores.values()),
+        "method": "highest category",
         "category_scores": scores,
-        "total_artifacts": total_rows,
+        "not_collected": not_collected,
+        "total_artifacts": len(rows),
         "artifact_breakdown": dict(artifact_counts),
     }
 

@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from . import utils
 
 # Chromium-family browsers that use TransportSecurity
@@ -10,12 +10,7 @@ _CHROMIUM_BROWSERS = {"chrome", "edge", "brave", "opera", "opera_gx",
 
 def _unix_ts_to_iso(ts):
     """Convert a Unix timestamp (seconds, possibly float) to ISO format."""
-    if not ts or ts == 0:
-        return None
-    try:
-        return datetime.utcfromtimestamp(float(ts)).isoformat()
-    except (OSError, ValueError, OverflowError):
-        return None
+    return utils.utc_from_seconds(ts)
 
 
 def extract(browser, path: Path, meta):
@@ -64,7 +59,7 @@ def extract(browser, path: Path, meta):
             "url": domain,
             "title": mode,
             "visit_count": 0,
-            "visit_time_utc": _unix_ts_to_iso(expiry),
+            "visit_time_utc": _unix_ts_to_iso(sts_observed),  # the expiry date is not an event
             "extra": extra,
         })
 
@@ -77,7 +72,7 @@ def extract(browser, path: Path, meta):
 def summarize(rows):
     """Summarize HSTS extraction results."""
     hsts_rows = [r for r in rows if r.get("artifact") == "hsts_entry"]
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     expired = 0
     active = 0
     subs_enforced = 0
@@ -86,13 +81,10 @@ def summarize(rows):
         extra = json.loads(r.get("extra", "{}"))
         exp_str = extra.get("expiry")
         if exp_str:
-            try:
-                exp_dt = datetime.fromisoformat(exp_str)
-                if exp_dt < now:
-                    expired += 1
-                else:
-                    active += 1
-            except ValueError:
+            exp_dt = utils.parse_utc(exp_str)
+            if exp_dt and exp_dt < now:
+                expired += 1
+            else:
                 active += 1
         else:
             active += 1

@@ -11,7 +11,6 @@ Implements:
 - Phishing domain detection (homoglyph/typosquatting)
 """
 import re, math, json, collections
-from datetime import datetime, timedelta
 from urllib.parse import urlparse
 from . import utils
 
@@ -255,18 +254,18 @@ def _detect_time_anomalies(rows: list) -> list:
     """
     Detect unusual time-based patterns:
     - Burst activity (many visits in short window)
-    - Unusual hours (2-5 AM local time)
+    - Unusual hours (2-5 AM, in the local time of the computer running this)
     - Time gaps followed by mass activity
     """
     findings = []
     timestamps = []
     for r in rows:
-        ts = r.get("visit_time_utc")
-        if ts:
-            try:
-                timestamps.append(datetime.fromisoformat(ts.replace("Z", "")))
-            except Exception:
-                pass
+        # Cookies, cache files and icons are written by the browser, not by a person
+        if r.get("artifact") != "history":
+            continue
+        when = utils.parse_utc(r.get("visit_time_utc"))
+        if when:
+            timestamps.append(when)
 
     if len(timestamps) < 10:
         return findings
@@ -286,13 +285,14 @@ def _detect_time_anomalies(rows: list) -> list:
             break  # One finding per type
 
     # Detect unusual hour activity (2-5 AM)
-    night_activity = [ts for ts in timestamps if 2 <= ts.hour <= 4]
+    night_activity = [ts for ts in timestamps if 2 <= ts.astimezone().hour <= 4]
     if len(night_activity) > 20:
         findings.append({
             "type": "night_activity",
             "severity": 40,
             "timestamp": night_activity[0].isoformat(),
-            "detail": f"{len(night_activity)} browsing events between 2-5 AM"
+            "detail": f"{len(night_activity)} visits between 2 and 5 AM local time "
+                      f"({night_activity[0].astimezone().tzname()}, the zone set on this computer)"
         })
 
     return findings

@@ -13,7 +13,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .utils import log_line, progress
+from .utils import log_line, progress, utc_from_seconds
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -144,8 +144,8 @@ def parse_prefetch(prefetch_dir=None):
 
             # File system timestamps as fallback/supplement
             stat = pf_path.stat()
-            created = datetime.utcfromtimestamp(stat.st_ctime).isoformat()
-            modified = datetime.utcfromtimestamp(stat.st_mtime).isoformat()
+            created = utc_from_seconds(stat.st_ctime)
+            modified = utc_from_seconds(stat.st_mtime)
 
             extra = {
                 "file": str(pf_path),
@@ -233,7 +233,7 @@ def parse_jump_lists(user_dir=None):
             continue
 
         stat = jl_path.stat()
-        modified = datetime.utcfromtimestamp(stat.st_mtime).isoformat()
+        modified = utc_from_seconds(stat.st_mtime)
 
         # Extract URLs (ASCII/UTF-8)
         for match in url_pattern.finditer(data):

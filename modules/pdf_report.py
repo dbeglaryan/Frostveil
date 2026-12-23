@@ -401,8 +401,8 @@ def generate(manifest, ioc_data=None, analysis_data=None, pwd_audit=None,
 
     pdf.add_key_value("Total Artifacts Collected", f"{total:,}")
     pdf.add_key_value("Artifact Categories", str(len(counts)))
-    pdf.add_key_value("Risk Level", f"{risk_level} (Score: {risk_score}/100)")
-    pdf.add_key_value("IOC Indicators Detected", str(ioc_count))
+    pdf.add_key_value("Risk Level", f"{risk_level} (Score: {risk_score}/100)" if ioc_data else "Not checked")
+    pdf.add_key_value("IOC Indicators Detected", str(ioc_count) if ioc_data else "Not checked")
 
     if ioc_data:
         critical_count = len(ioc_data.get("critical_findings", []))

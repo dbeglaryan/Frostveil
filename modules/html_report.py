@@ -81,8 +81,8 @@ footer {{ margin-top:30px; padding-top:12px; border-top:1px solid #1e2a3a; color
 
 <div class="grid">
   <div class="metric"><div class="val accent">{total:,}</div><div class="lbl">Total Artifacts</div></div>
-  <div class="metric"><div class="val" style="color:{risk_color}">{risk_score}</div><div class="lbl">Risk Score</div></div>
-  <div class="metric"><div class="val">{ioc_report.get('total_iocs', 0) if ioc_report else 0}</div><div class="lbl">IOCs Detected</div></div>
+  <div class="metric"><div class="val" style="color:{risk_color if ioc_report else "inherit"}">{risk_score if ioc_report else "Not checked"}</div><div class="lbl">Risk Score</div></div>
+  <div class="metric"><div class="val">{ioc_report.get("total_iocs", 0) if ioc_report else "Not checked"}</div><div class="lbl">IOCs Detected</div></div>
   <div class="metric"><div class="val orange">{cred_analysis.get('total_credentials', 0)}</div><div class="lbl">Credentials</div></div>
   <div class="metric"><div class="val">{domain_intel.get('unique_domains', 0):,}</div><div class="lbl">Domains</div></div>
   <div class="metric"><div class="val">{sessions.get('total_sessions', 0):,}</div><div class="lbl">Sessions</div></div>

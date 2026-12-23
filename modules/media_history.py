@@ -1,6 +1,5 @@
 import json
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
 from . import utils
 
@@ -112,9 +111,4 @@ def summarize(rows):
 
 def _utc_from_epoch_s(ts):
     """Convert Unix epoch seconds to UTC ISO string."""
-    if not ts or ts == 0:
-        return None
-    try:
-        return datetime.utcfromtimestamp(ts).isoformat()
-    except (OSError, ValueError, OverflowError):
-        return None
+    return utils.utc_from_seconds(ts)
