@@ -1,6 +1,6 @@
 # Frostveil
 
-**Advanced browser forensics, credential extraction, and threat analysis toolkit.**
+**A browser forensics, credential extraction, and threat analysis toolkit (under active repair — see Status below).**
 
 ![CI](https://github.com/dbeglaryan/Frostveil/actions/workflows/ci.yml/badge.svg)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)
@@ -13,6 +13,36 @@
 Frostveil is a pure-Python browser forensics toolkit designed for penetration testers, DFIR analysts, and security researchers. It extracts, correlates, and analyzes browser artifacts across all major Chromium-based and Firefox browsers on Windows, macOS, and Linux. All extraction, analysis, and reporting runs without third-party dependencies.
 
 **15,000+ lines of pure Python across 39 modules.**
+
+## Status: what is reliable and what is not
+
+This project is under active repair. Some parts have been reworked and tested;
+others have known faults. Do not rely on Frostveil for a real investigation until
+the parts you need are listed as reliable here.
+
+**Reworked and tested (synthetic data, Windows):**
+- Collection: records stay with the right profile, the newest records in a `-wal`
+  file are read, and any source that could not be read is listed on screen and in
+  the manifest instead of looking like "no data".
+- Browsing history, bookmark and search *reading* for Chromium, visit-level counts
+  and sessions.
+- The threat scan no longer flags ordinary sites, and night activity uses local time.
+- Reports and exports (HTML, PDF, Markdown, STIX, CASE, Elasticsearch, bodyfile):
+  valid timestamps, stable record ids, no leaked passwords or cookie values, and a
+  signed manifest that covers them.
+- The dashboard: it opens only with the link printed at start, shows stored text as
+  text, hides secrets until clicked, and says "not checked" instead of a green zero.
+
+**Known faults, not yet fixed:**
+- Several file readers still return wrong or incomplete results: Firefox bookmarks
+  and downloads, Chromium sessions, the browser cache, LocalStorage `.ldb` files, and
+  deleted-record recovery. Treat their output as a lead, not as fact.
+- Password decryption and the evidence-signing scheme have not been independently
+  reviewed. Do not present decrypted credentials or a signed manifest as proof.
+- Nothing has been tested on macOS or Linux, or against a real browser profile.
+
+The full list of known issues, and the plan to fix them, is tracked outside this
+repository.
 
 ## Features
 

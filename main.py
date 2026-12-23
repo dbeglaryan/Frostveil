@@ -703,6 +703,10 @@ def main():
         ac = collections.Counter(r["artifact"] for r in all_rows)
 
         print(f"\n{'='*60}")
+        print("  Note: some browser-file readers still have known faults")
+        print("  (Firefox bookmarks/downloads, sessions, cache, deleted records).")
+        print("  Treat their output as a lead, not as fact. See the README Status section.")
+        print(f"{'='*60}")
         print(f"  FROSTVEIL EXTRACTION COMPLETE")
         print(f"{'='*60}")
         print(f"  Time:       {elapsed:.2f}s ({len(all_rows)/max(elapsed,.001):,.0f} artifacts/sec)")
