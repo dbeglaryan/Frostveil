@@ -1,4 +1,4 @@
-import argparse, json, csv, sqlite3, gzip, sys, time
+import argparse, json, csv, sqlite3, gzip, os, sys, time
 from pathlib import Path
 from modules import (history, bookmarks, cookies, downloads, searches, sessions,
                      extensions, credentials, autofill, localstorage,
@@ -108,6 +108,8 @@ def main():
     out_g.add_argument("--per-browser", action="store_true", help="Split outputs per browser")
     out_g.add_argument("--split-artifacts", action="store_true", help="Split per artifact type")
     out_g.add_argument("--compress", action="store_true", help="Gzip compress outputs")
+    out_g.add_argument("--sign-key", metavar="FILE",
+                       help="A file holding a secret key, for a real keyed signature a third party cannot forge")
     out_g.add_argument("--spreadsheet-safe", action="store_true",
                        help="Also write a CSV that spreadsheets cannot run as formulas")
 
@@ -674,7 +676,15 @@ def main():
     manifest = utils.build_manifest(meta, outputs, all_rows, errors)
     with open("manifest.json", "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
-    utils.sign_manifest("manifest.json")
+    sign_key = None
+    if getattr(args, "sign_key", None):
+        try:
+            sign_key = Path(args.sign_key).read_bytes().strip()
+        except OSError as e:
+            errors.append(f"ERROR sign-key: {e}")
+    elif os.environ.get("FROSTVEIL_SIGNING_KEY"):
+        sign_key = os.environ["FROSTVEIL_SIGNING_KEY"].encode()
+    utils.sign_manifest("manifest.json", key=sign_key)
 
     if args.encrypt:
         if not quiet: print("[*] Encrypting outputs...")

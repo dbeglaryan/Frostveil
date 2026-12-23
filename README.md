@@ -41,8 +41,10 @@ the parts you need are listed as reliable here.
   cache2 metadata offset is approximate. Treat their output as a lead, not as fact.
 - WAL/journal carving finds URL strings but cannot prove a row was deleted; carved
   rows are labelled as possibly live, and must be confirmed against the live tables.
-- Password decryption and the evidence-signing scheme have not been independently
-  reviewed. Do not present decrypted credentials or a signed manifest as proof.
+- Password decryption has not been independently reviewed. Do not present
+  decrypted credentials as proof.
+- The default manifest checksum is not tamper-evidence (see above); use
+  `--sign-key` with a secret key for a real signature.
 - Nothing has been tested on macOS or Linux, or against a real browser profile.
 
 The full list of known issues, and the plan to fix them, is tracked outside this
@@ -371,7 +373,7 @@ Every extraction run produces a signed manifest (`manifest.json` + `manifest.jso
 - Host metadata (hostname, username, OS, timestamp)
 - Error log
 
-The manifest is signed with HMAC-SHA256 using a machine-derived key, providing tamper detection for the output chain of custody. If the HMAC module is unavailable, Frostveil falls back to a SHA-256 hash of the manifest.
+By default the manifest gets a SHA-256 integrity checksum (`manifest.json.sig`). This catches accidental change, but it is **not** proof against tampering: anyone who can run the tool can recompute it. For a signature a third party cannot forge, pass `--sign-key FILE` (or set `FROSTVEIL_SIGNING_KEY`) with a secret the examiner keeps off the machine; the manifest is then signed with a keyed HMAC-SHA256.
 
 ## Development
 

@@ -1,4 +1,4 @@
-import atexit, os, sys, shutil, sqlite3, tempfile, threading, hashlib, platform, getpass, socket, subprocess
+import atexit, hmac, os, sys, shutil, sqlite3, tempfile, threading, hashlib, platform, getpass, socket, subprocess
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -105,30 +105,42 @@ def build_manifest(meta, outputs, all_rows, errors):
         "collection_issues": get_issues(),
     }
 
-def sign_manifest(path):
-    """HMAC-SHA256 manifest signing with machine-derived key."""
+def sign_manifest(path, key=None):
+    """Write an integrity record for the manifest.
+
+    With no key this is only a SHA-256 checksum: it catches accidental change,
+    but it is not proof against tampering, because anyone who can run the tool
+    can recompute it. Pass a secret key the examiner keeps off the machine for a
+    real keyed HMAC-SHA256 signature that a third party cannot forge.
+    """
+    import json
     try:
-        from .crypto import hmac_sign
         data = Path(path).read_bytes()
-        sig = hmac_sign(data)
-        sig_data = {
-            "algorithm": "HMAC-SHA256",
-            "signature": sig,
-            "signed_at": datetime.now(timezone.utc).isoformat(),
-            "signer": f"{getpass.getuser()}@{socket.gethostname()}",
-        }
-        import json
-        Path(path + ".sig").write_text(json.dumps(sig_data, indent=2), encoding="utf-8")
-        log_line("Manifest signed with HMAC-SHA256")
+        when = datetime.now(timezone.utc).isoformat()
+        if key:
+            record = {
+                "type": "hmac-sha256",
+                "keyed": True,
+                "signature": hmac.new(key, data, hashlib.sha256).hexdigest(),
+                "signed_at": when,
+                "signer": f"{getpass.getuser()}@{socket.gethostname()}",
+            }
+            log_line("Manifest signed with a supplied key (HMAC-SHA256)")
+        else:
+            record = {
+                "type": "integrity-checksum",
+                "algorithm": "sha256",
+                "value": hashlib.sha256(data).hexdigest(),
+                "computed_at": when,
+                "note": ("Detects accidental change only. This is NOT proof against "
+                         "tampering: anyone who can run the tool can recompute it. "
+                         "Use --sign-key with a secret kept off this machine for a "
+                         "signature a third party cannot forge."),
+            }
+            log_line("Manifest integrity checksum written (no signing key supplied)")
+        Path(path + ".sig").write_text(json.dumps(record, indent=2), encoding="utf-8")
     except Exception as e:
-        # Fallback to simple SHA256 if crypto module fails
-        try:
-            data = Path(path).read_bytes()
-            sig = hashlib.sha256(data).hexdigest()
-            Path(path + ".sig").write_text(sig, encoding="utf-8")
-            log_line(f"Manifest signed with SHA256 fallback: {e}")
-        except Exception as e2:
-            log_line(f"Failed to sign manifest: {e2}")
+        log_line(f"Failed to write manifest integrity record: {e}")
 
 # ---- What could not be read ----
 _issues = []

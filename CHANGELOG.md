@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chromium sessions are parsed from the real command format, so a tab's URL and title are read correctly instead of a regex guess that glued them together
 - The browser cache reader no longer reports links found inside cached pages as if they were visits; an unsupported block-file cache is reported, not guessed
 - WAL/journal carving no longer calls its results "recovered deleted history": carved rows are labelled as possibly live and must be confirmed against the live tables
+- The manifest integrity record no longer poses as a tamper-proof signature. By default it is a labelled SHA-256 checksum; pass --sign-key with a secret for a real keyed HMAC-SHA256 signature
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run
