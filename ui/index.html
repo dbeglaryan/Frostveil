@@ -4,15 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Frostveil Dashboard</title>
+<meta name="color-scheme" content="dark">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<a id="skip-link" href="#content">Skip to content</a>
 
 <!-- Top bar -->
 <header id="topbar">
   <div class="topbar-left">
+    <button id="menu-toggle" aria-label="Toggle menu">Menu</button>
     <span class="logo">FROSTVEIL</span>
     <span class="version">v2.1</span>
+    <span id="case-info"></span>
   </div>
   <div class="topbar-center">
     <input type="text" id="global-search" placeholder="Search artifacts, URLs, credentials..." autocomplete="off">
@@ -26,82 +30,82 @@
 <!-- Sidebar navigation -->
 <nav id="sidebar">
   <a href="#" class="nav-item active" data-view="overview">
-    <span class="nav-icon">[#]</span> Overview
+    <span class="nav-icon" aria-hidden="true">[#]</span> Overview
   </a>
   <a href="#" class="nav-item" data-view="timeline">
-    <span class="nav-icon">[~]</span> Timeline
+    <span class="nav-icon" aria-hidden="true">[~]</span> Timeline
   </a>
   <a href="#" class="nav-item" data-view="credentials">
-    <span class="nav-icon">[*]</span> Credentials
+    <span class="nav-icon" aria-hidden="true">[*]</span> Credentials
   </a>
   <a href="#" class="nav-item" data-view="cookies">
-    <span class="nav-icon">[o]</span> Cookies
+    <span class="nav-icon" aria-hidden="true">[o]</span> Cookies
   </a>
   <a href="#" class="nav-item" data-view="history">
-    <span class="nav-icon">[>]</span> History
+    <span class="nav-icon" aria-hidden="true">[>]</span> History
   </a>
   <a href="#" class="nav-item" data-view="downloads">
-    <span class="nav-icon">[v]</span> Downloads
+    <span class="nav-icon" aria-hidden="true">[v]</span> Downloads
   </a>
   <a href="#" class="nav-item" data-view="ioc">
-    <span class="nav-icon">[!]</span> Threats / IOC
+    <span class="nav-icon" aria-hidden="true">[!]</span> Threats / IOC
   </a>
   <a href="#" class="nav-item" data-view="extensions">
-    <span class="nav-icon">[+]</span> Extensions
+    <span class="nav-icon" aria-hidden="true">[+]</span> Extensions
   </a>
   <a href="#" class="nav-item" data-view="network">
-    <span class="nav-icon">[@]</span> Network
+    <span class="nav-icon" aria-hidden="true">[@]</span> Network
   </a>
   <a href="#" class="nav-item" data-view="sessions">
-    <span class="nav-icon">[=]</span> Sessions
+    <span class="nav-icon" aria-hidden="true">[=]</span> Sessions
   </a>
   <a href="#" class="nav-item" data-view="autofill">
-    <span class="nav-icon">[%]</span> Autofill
+    <span class="nav-icon" aria-hidden="true">[%]</span> Autofill
   </a>
   <a href="#" class="nav-item" data-view="storage">
-    <span class="nav-icon">[&]</span> Storage
+    <span class="nav-icon" aria-hidden="true">[&]</span> Storage
   </a>
   <a href="#" class="nav-item" data-view="antiforensics">
-    <span class="nav-icon">[?]</span> Anti-Forensics
+    <span class="nav-icon" aria-hidden="true">[?]</span> Anti-Forensics
   </a>
   <a href="#" class="nav-item" data-view="search">
-    <span class="nav-icon">[/]</span> Searches
+    <span class="nav-icon" aria-hidden="true">[/]</span> Searches
   </a>
   <a href="#" class="nav-item" data-view="recovered">
-    <span class="nav-icon">[^]</span> Recovered
+    <span class="nav-icon" aria-hidden="true">[^]</span> Recovered
   </a>
   <a href="#" class="nav-item" data-view="favicons">
-    <span class="nav-icon">[i]</span> Favicons
+    <span class="nav-icon" aria-hidden="true">[i]</span> Favicons
   </a>
   <a href="#" class="nav-item" data-view="cache">
-    <span class="nav-icon">[c]</span> Cache
+    <span class="nav-icon" aria-hidden="true">[c]</span> Cache
   </a>
   <a href="#" class="nav-item" data-view="prefs">
-    <span class="nav-icon">[.]</span> Preferences
+    <span class="nav-icon" aria-hidden="true">[.]</span> Preferences
   </a>
   <a href="#" class="nav-item" data-view="cloud">
-    <span class="nav-icon">{C}</span> Cloud Accounts
+    <span class="nav-icon" aria-hidden="true">{C}</span> Cloud Accounts
   </a>
   <a href="#" class="nav-item" data-view="pii">
-    <span class="nav-icon">{P}</span> PII / Secrets
+    <span class="nav-icon" aria-hidden="true">{P}</span> PII / Secrets
   </a>
   <a href="#" class="nav-item" data-view="fingerprint">
-    <span class="nav-icon">{F}</span> Fingerprint
+    <span class="nav-icon" aria-hidden="true">{F}</span> Fingerprint
   </a>
   <a href="#" class="nav-item" data-view="hijack">
-    <span class="nav-icon">{H}</span> Session Hijack
+    <span class="nav-icon" aria-hidden="true">{H}</span> Session Hijack
   </a>
   <a href="#" class="nav-item" data-view="media">
-    <span class="nav-icon">{M}</span> Media History
+    <span class="nav-icon" aria-hidden="true">{M}</span> Media History
   </a>
   <a href="#" class="nav-item" data-view="engagement">
-    <span class="nav-icon">{E}</span> Site Engagement
+    <span class="nav-icon" aria-hidden="true">{E}</span> Site Engagement
   </a>
   <a href="#" class="nav-item" data-view="compromised">
-    <span class="nav-icon">{X}</span> Compromised
+    <span class="nav-icon" aria-hidden="true">{X}</span> Compromised
   </a>
   <a href="#" class="nav-item" data-view="windows">
-    <span class="nav-icon">{W}</span> Windows Artifacts
+    <span class="nav-icon" aria-hidden="true">{W}</span> Windows Artifacts
   </a>
 </nav>
 

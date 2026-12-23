@@ -65,6 +65,8 @@ async function loadAllData() {
     const badge = document.getElementById("risk-badge");
     badge.textContent = risk;
     badge.className = "badge " + String(risk).toLowerCase().replace(/[^a-z]/g, "");
+    showCaseHeader();
+    markMenuCounts();
   } catch (e) {
     console.error("Failed to load data:", e);
     state.loading = false;
@@ -86,6 +88,8 @@ async function fetchJSON(url) {
 
 // ---- Navigation ----
 function setupNav() {
+  const toggle = document.getElementById("menu-toggle");
+  if (toggle) toggle.addEventListener("click", () => document.body.classList.toggle("menu-open"));
   document.querySelectorAll(".nav-item").forEach(item => {
     item.addEventListener("click", (e) => {
       e.preventDefault();
@@ -94,9 +98,27 @@ function setupNav() {
       item.classList.add("active");
       state.currentView = view;
       state.search = null;
+      closeDetail();
+      document.body.classList.remove("menu-open");
+      location.hash = view;
       renderCurrentView();
     });
   });
+  window.addEventListener("hashchange", () => {
+    const view = location.hash.slice(1);
+    if (view && view !== state.currentView && document.getElementById(`view-${view}`)) {
+      document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.view === view));
+      state.currentView = view;
+      state.search = null;
+      closeDetail();
+      renderCurrentView();
+    }
+  });
+  const start = location.hash.slice(1);
+  if (start && document.getElementById(`view-${start}`)) {
+    document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.view === start));
+    state.currentView = start;
+  }
 }
 
 function renderCurrentView() {
@@ -202,10 +224,10 @@ function openDetail(row) {
     try {
       const extra = typeof row.extra === "string" ? JSON.parse(row.extra) : row.extra;
       for (const [k, v] of Object.entries(extra)) {
+        const secret = (k === "password" || k === "value" || k === "card_number" || k === "match")
+          && v && !String(v).startsWith("<");
         const cls = k === "password" ? "password" : "";
-        const displayVal = k === "password" && v && !String(v).startsWith("<")
-          ? `${maskedHtml(v)}`
-          : escapeHtml(String(v));
+        const displayVal = secret ? maskSecret(v) : escapeHtml(String(v));
         html += `<div class="detail-field">
           <div class="detail-field-label">${escapeHtml(k)}</div>
           <div class="detail-field-value ${cls}">${displayVal}</div>
@@ -239,6 +261,13 @@ function opens(row) {
   return `data-row="${keep(row)}" tabindex="0"`;
 }
 
+function maskSecret(value) {
+  // Session cookies, tokens and card numbers stay hidden until clicked, so they do not
+  // appear on screen during a review or screen share.
+  if (value === null || value === undefined || value === "") return "";
+  return maskedHtml(String(value));
+}
+
 function maskedHtml(secret) {
   return `<span class="password-masked">********</span> <button type="button" class="pwd-toggle" data-secret="${keep(String(secret))}">show</button>`;
 }
@@ -254,6 +283,7 @@ function setupClicks() {
         button.textContent = hidden ? "hide" : "show";
       } else if (button.dataset.page !== undefined) {
         state.pages[button.dataset.view] = Number(button.dataset.page);
+        closeDetail();
         renderCurrentView();
       } else if (button.dataset.export) {
         exportData(button.dataset.export);
@@ -276,6 +306,46 @@ function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => codes[c]);
 }
 
+function emptyState(title, note) {
+  return `<div class="section-title">${escapeHtml(title)}</div><div class="empty-state"><p>${escapeHtml(note || "No records in this data file. This step may not have been run.")}</p></div>`;
+}
+
+function showCaseHeader() {
+  const meta = state.manifest?.metadata || state.summary?.metadata || {};
+  const host = meta.hostname || "";
+  const bar = document.getElementById("case-info");
+  if (bar) {
+    const file = state.manifest ? "" : "";
+    bar.textContent = [host, meta.acquired_utc ? formatTime(meta.acquired_utc) : ""].filter(Boolean).join("  \u00b7  ");
+  }
+  if (host) document.title = host + " - Frostveil";
+}
+
+// Views grouped by the artifact types they show, for the menu counts
+const VIEW_ARTIFACTS = {
+  credentials: ["credential"], cookies: ["cookie"], history: ["history"], downloads: ["download"],
+  extensions: ["extension"], sessions: ["session"], searches: ["search"], recovered: ["recovered_history", "recovered_data"],
+  favicons: ["favicon", "ghost_visit"], cache: ["cache"], prefs: ["preference"], cloud: ["cloud_account"],
+  pii: ["pii_finding"], fingerprint: ["fingerprint"], hijack: ["session_hijack"],
+  media: ["media_playback", "media_watchtime"], engagement: ["site_engagement"], compromised: ["compromised_credential"],
+  windows: ["prefetch", "jump_list", "lnk_file", "recycle_bin"], autofill: ["autofill", "credit_card", "address"],
+  storage: ["localstorage", "indexeddb"], antiforensics: ["anti_forensics"],
+};
+
+function markMenuCounts() {
+  const counts = {};
+  for (const r of state.artifacts) counts[r.artifact] = (counts[r.artifact] || 0) + 1;
+  document.querySelectorAll(".nav-item").forEach(item => {
+    const types = VIEW_ARTIFACTS[item.dataset.view];
+    if (!types) return;
+    const n = types.reduce((sum, t) => sum + (counts[t] || 0), 0);
+    item.classList.toggle("empty", n === 0);
+    let tag = item.querySelector(".nav-count");
+    if (!tag) { tag = document.createElement("span"); tag.className = "nav-count"; item.appendChild(tag); }
+    tag.textContent = n ? n.toLocaleString() : "";
+  });
+}
+
 function byArtifact(type) {
   return state.artifacts.filter(r => r.artifact === type);
 }
@@ -296,7 +366,9 @@ function truncate(s, len = 80) {
 
 function formatTime(ts) {
   if (!ts) return "";
-  return escapeHtml(String(ts).replace("T", " ").substring(0, 19));
+  const text = String(ts);
+  const zoned = /[+-]\d\d:\d\d$|Z$/.test(text);
+  return escapeHtml(text.replace("T", " ").substring(0, 19) + (zoned ? " UTC" : ""));
 }
 
 function parseExtra(row) {
@@ -479,6 +551,7 @@ function renderOverview(el) {
 
 // ---- Timeline ----
 function renderTimeline(el) {
+  if (!state.artifacts.some(r => r.visit_time_utc)) { el.innerHTML = emptyState("Timeline"); return; }
   const timed = state.artifacts
     .filter(r => r.visit_time_utc)
     .sort((a, b) => (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
@@ -548,6 +621,7 @@ function renderTimeline(el) {
 // ---- Credentials ----
 function renderCredentials(el) {
   const creds = byArtifact("credential");
+  if (!creds.length) { el.innerHTML = emptyState("Saved Credentials"); return; }
   const page = state.pages["credentials"] || 0;
   const { items, pagination, total } = paginate(creds, "credentials", page);
   const credAnalysis = state.analysis?.credential_analysis || {};
@@ -594,6 +668,7 @@ function renderCredentials(el) {
 // ---- Cookies ----
 function renderCookies(el) {
   const cookies = byArtifact("cookie");
+  if (!cookies.length) { el.innerHTML = emptyState("Cookies"); return; }
   const page = state.pages["cookies"] || 0;
   const { items, pagination, total } = paginate(cookies, "cookies", page);
 
@@ -610,7 +685,7 @@ function renderCookies(el) {
     html += `<tr class="clickable" ${opens(row)}>
       <td class="url">${escapeHtml(truncate(row.url, 40))}</td>
       <td class="mono">${escapeHtml(truncate(row.title, 30))}</td>
-      <td class="dim">${escapeHtml(truncate(extra.value || "", 40))}</td>
+      <td class="dim">${cls === "session/auth" ? maskSecret(extra.value) : escapeHtml(truncate(extra.value || "", 40))}</td>
       <td><span class="${clsClass}">${escapeHtml(cls)}</span></td>
       <td class="mono">${extra.secure ? "Y" : ""}</td>
       <td class="mono">${extra.httponly ? "Y" : ""}</td>
@@ -637,6 +712,7 @@ function renderHistory(el) {
 }
 
 function renderFilteredTable(el, rows, viewKey, title, columns) {
+  if (!rows.length) { el.innerHTML = emptyState(title); return; }
   const page = state.pages[viewKey] || 0;
   const { items, pagination, total } = paginate(rows, viewKey, page);
 
@@ -664,6 +740,7 @@ function renderFilteredTable(el, rows, viewKey, title, columns) {
 
 // ---- Downloads ----
 function renderDownloads(el) {
+  if (!byArtifact("download").length) { el.innerHTML = emptyState("Downloads"); return; }
   const dls = byArtifact("download").sort((a, b) =>
     (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
   const page = state.pages["downloads"] || 0;
@@ -676,7 +753,7 @@ function renderDownloads(el) {
     html += `<div class="card" style="border-color:var(--orange)">
       <div class="card-header" style="color:var(--orange)">Risky Downloads: ${escapeHtml(dlAnalysis.high_risk_count)}</div>
       <table class="data-table"><thead><tr><th>File</th><th>Ext</th><th>Risk</th><th>Source</th></tr></thead><tbody>`;
-    for (const d of (dlAnalysis.risky_downloads || []).slice(0, 15)) {
+    for (const d of (dlAnalysis.risky_downloads || []).filter(d => d.risk_score >= 70).slice(0, 15)) {
       html += `<tr>
         <td class="mono">${escapeHtml(truncate(d.file, 50))}</td>
         <td><span class="sev ${severityClass(d.risk_score)}">${escapeHtml(d.extension)}</span></td>
@@ -816,6 +893,7 @@ function renderIOC(el) {
 // ---- Extensions ----
 function renderExtensions(el) {
   const exts = byArtifact("extension");
+  if (!exts.length) { el.innerHTML = emptyState("Browser Extensions"); return; }
   const page = state.pages["extensions"] || 0;
   const { items, pagination, total } = paginate(exts, "extensions", page);
 
@@ -930,6 +1008,7 @@ function renderNetwork(el) {
 // ---- Sessions ----
 function renderSessions(el) {
   const sess = byArtifact("session");
+  if (!sess.length) { el.innerHTML = emptyState("Sessions"); return; }
   const page = state.pages["sessions"] || 0;
   const { items, pagination, total } = paginate(sess, "sessions", page);
   const sessAnalysis = state.analysis?.session_reconstruction || {};
@@ -1118,6 +1197,7 @@ function renderAntiForensics(el) {
 function renderSearches(el) {
   const searches = byArtifact("search").sort((a, b) =>
     (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
+  if (!searches.length) { el.innerHTML = emptyState("Search History"); return; }
   const page = state.pages["searches"] || 0;
   const { items, pagination, total } = paginate(searches, "searches", page);
 
@@ -1427,7 +1507,7 @@ function renderPII(el) {
     html += `<tr class="clickable" ${opens(row)}>
       <td><span class="sev ${sevClass}">${escapeHtml(sev)}</span></td>
       <td style="font-weight:500">${escapeHtml(extra.description || row.title)}</td>
-      <td class="mono password">${escapeHtml(truncate(extra.match || "", 40))}</td>
+      <td class="mono password">${(extra.category === "secret" || extra.category === "financial") ? maskSecret(extra.match) : escapeHtml(truncate(extra.match || "", 40))}</td>
       <td class="url dim">${escapeHtml(truncate(row.url, 40))}</td>
       <td class="mono">${escapeHtml(row.browser)}</td>
     </tr>`;
@@ -1519,19 +1599,35 @@ function renderSessionHijack(el) {
 }
 
 // ---- Export Helper ----
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function exportData(format) {
-  if (format === 'json') {
-    const blob = new Blob([JSON.stringify(state.artifacts, null, 2)], {type: 'application/json'});
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = 'frostveil_export.json'; a.click();
-  } else if (format === 'csv') {
-    if (!state.artifacts.length) return;
-    const keys = Object.keys(state.artifacts[0]);
-    const csv = [keys.join(','), ...state.artifacts.map(r => keys.map(k => `"${String(r[k]||'').replace(/"/g,'""')}"`).join(','))].join('\n');
-    const blob = new Blob([csv], {type: 'text/csv'});
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = 'frostveil_export.csv'; a.click();
+  if (!state.artifacts.length) return;
+  if (format === "json") {
+    download("frostveil_export.json", JSON.stringify(state.artifacts, null, 2), "application/json");
+    return;
   }
+  // Columns come from every record, not just the first
+  const keys = [...new Set(state.artifacts.flatMap(r => Object.keys(r)))];
+  const cell = (v) => {
+    if (v === null || v === undefined) v = "";
+    else if (typeof v === "object") v = JSON.stringify(v);
+    else v = String(v);
+    // Stop a spreadsheet from running a cell as a formula
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+    return '"' + v.replace(/"/g, '""') + '"';
+  };
+  const rows = [keys.join(","), ...state.artifacts.map(r => keys.map(k => cell(r[k])).join(","))];
+  // A byte-order mark so Excel reads UTF-8 correctly
+  download("frostveil_export.csv", "\ufeff" + rows.join("\r\n"), "text/csv");
 }
 
 // ---- Media History ----
@@ -1549,7 +1645,8 @@ function renderMedia(el) {
 
   html += `<div class="card"><h3>Recent Playbacks</h3><table class="data-table">
     <thead><tr><th>Title</th><th>URL</th><th>Duration</th><th>Time</th></tr></thead><tbody>`;
-  for (const row of playbacks.slice(0, 100)) {
+  const mp = paginate(playbacks, "media", state.pages["media"] || 0);
+  for (const row of mp.items) {
     const extra = parseExtra(row);
     const dur = extra.duration_ms ? `${(extra.duration_ms / 60000).toFixed(1)}m` : "";
     html += `<tr class="clickable" ${opens(row)}>
@@ -1559,7 +1656,7 @@ function renderMedia(el) {
       <td class="dim">${escapeHtml(row.visit_time_utc || "")}</td>
     </tr>`;
   }
-  html += `</tbody></table></div>`;
+  html += `</tbody></table>${mp.pagination}</div>`;
   el.innerHTML = html;
 }
 
@@ -1646,9 +1743,11 @@ function renderWindows(el) {
       ${types.map(t => `<div class="metric"><div class="metric-value">${counts[t]}</div><div class="metric-label">${t.replace("_", " ")}</div></div>`).join("")}
     </div>`;
 
+  const page = state.pages["windows"] || 0;
+  const wp = paginate(rows, "windows", page);
   html += `<div class="card"><table class="data-table">
     <thead><tr><th>Type</th><th>Name</th><th>Path/URL</th><th>Time</th></tr></thead><tbody>`;
-  for (const row of rows.slice(0, 200)) {
+  for (const row of wp.items) {
     html += `<tr class="clickable" ${opens(row)}>
       <td><span class="badge">${escapeHtml(row.artifact)}</span></td>
       <td style="font-weight:500">${escapeHtml(truncate(row.title || "", 40))}</td>
@@ -1656,6 +1755,6 @@ function renderWindows(el) {
       <td class="dim">${escapeHtml(row.visit_time_utc || "")}</td>
     </tr>`;
   }
-  html += `</tbody></table></div>`;
+  html += `</tbody></table>${wp.pagination}</div>`;
   el.innerHTML = html;
 }

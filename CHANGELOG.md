@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard search works from every view, and its paging works
 - The Recovered, Cache and Favicons views show the records the extractors write
 - The dashboard says "not checked" instead of zero, and explains when records could not be loaded
+- Session cookie values, stored secrets and card numbers in the dashboard stay hidden until clicked
+- The dashboard CSV export keeps zeros and nested values and cannot be run as a spreadsheet formula
+- Every dashboard view shows the case host and time, and names it in the browser tab
+- The menu shows a record count on each view and dims the empty ones
+- Empty views explain themselves instead of showing bare table headings
+- The dashboard is usable on a narrow window, prints on white paper, and remembers the view on reload
+- Secondary text meets the contrast rule, and the risky-downloads list shows only high-risk files
 - Visits, sessions and active days count every recorded visit, not only the last one per page, and other record types no longer count as visits
 - Times with and without a zone no longer stop the threat scan. One failing scan is recorded and the case is still saved
 - Expiry dates are no longer treated as activity
