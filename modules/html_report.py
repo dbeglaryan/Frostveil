@@ -37,9 +37,6 @@ def generate(manifest, ioc_report=None, analysis=None, password_audit=None,
 <title>Frostveil Forensic Report</title>
 <style>
 * {{ margin:0; padding:0; box-sizing:border-box; }}
-@media print {{ body {{ background:#fff; color:#111; }} h1,.accent {{ color:#036; }} .orange {{ color:#a60; }} .green {{ color:#061; }}
-  .card {{ border-color:#ccc; }} .bar-t,.bar-f {{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }}
-  .card,table {{ break-inside:avoid; }} }}
 h1,td,.mono {{ overflow-wrap:anywhere; }}
 body {{ background:#0a0e14; color:#c5d0dc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-size:13px; padding:20px 40px; }}
 h1 {{ color:#00d4ff; font-size:22px; margin-bottom:4px; letter-spacing:2px; }}
@@ -79,6 +76,13 @@ tr:hover td {{ background:#1a2332; }}
 .two {{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }}
 @media(max-width:900px) {{ .two {{ grid-template-columns:1fr; }} }}
 footer {{ margin-top:30px; padding-top:12px; border-top:1px solid #1e2a3a; color:#6b7d93; font-size:11px; text-align:center; }}
+@media print {{
+  body {{ background:#fff; color:#111; }}
+  h1, .accent {{ color:#036; }} .orange {{ color:#a60; }} .green {{ color:#061; }} .dim {{ color:#555; }}
+  .card, .metric {{ border-color:#ccc; background:#fff; }}
+  .bar-t {{ background:#eee; }} .bar-t, .bar-f {{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }}
+  .card, table {{ break-inside:avoid; }}
+}}
 </style>
 </head>
 <body>

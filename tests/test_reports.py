@@ -168,3 +168,14 @@ def test_version_is_one_constant():
     for path in ("modules/report.py", "modules/pdf_report.py", "modules/html_report.py", "modules/opsec.py"):
         assert "2.0.0" not in Path(path).read_text(encoding="utf-8")
         assert "v2.0 " not in Path(path).read_text(encoding="utf-8")
+
+
+def test_html_report_prints_on_white(tmp_path):
+    # The @media print block must come after the base body rule, or the dark
+    # background wins when the page is printed.
+    out = html_report.generate(manifest_for(rows_with_everything()), None, None, None,
+                               output_path=str(tmp_path / "r.html"))
+    css = Path(out).read_text(encoding="utf-8")
+    assert "@media print" in css and "background:#fff" in css
+    # print rules come after the dark body rule
+    assert css.index("@media print") > css.index("background:#0a0e14")
