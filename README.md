@@ -26,6 +26,9 @@ the parts you need are listed as reliable here.
   the manifest instead of looking like "no data".
 - Browsing history, bookmark and search *reading* for Chromium, visit-level counts
   and sessions.
+- Firefox bookmarks and downloads, Chromium sessions, media history, HSTS,
+  extensions, preferences and Top Sites are read from the correct tables and formats.
+- The browser cache reader no longer invents visits from links inside cached pages.
 - The threat scan no longer flags ordinary sites, and night activity uses local time.
 - Reports and exports (HTML, PDF, Markdown, STIX, CASE, Elasticsearch, bodyfile):
   valid timestamps, stable record ids, no leaked passwords or cookie values, and a
@@ -34,9 +37,10 @@ the parts you need are listed as reliable here.
   text, hides secrets until clicked, and says "not checked" instead of a green zero.
 
 **Known faults, not yet fixed:**
-- Several file readers still return wrong or incomplete results: Firefox bookmarks
-  and downloads, Chromium sessions, the browser cache, LocalStorage `.ldb` files, and
-  deleted-record recovery. Treat their output as a lead, not as fact.
+- LocalStorage `.ldb` table files are still read heuristically, and the Firefox
+  cache2 metadata offset is approximate. Treat their output as a lead, not as fact.
+- WAL/journal carving finds URL strings but cannot prove a row was deleted; carved
+  rows are labelled as possibly live, and must be confirmed against the live tables.
 - Password decryption and the evidence-signing scheme have not been independently
   reviewed. Do not present decrypted credentials or a signed manifest as proof.
 - Nothing has been tested on macOS or Linux, or against a real browser profile.

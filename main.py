@@ -127,7 +127,7 @@ def main():
     feat_g.add_argument("--localstorage", action="store_true", help="Extract LocalStorage/IndexedDB")
     feat_g.add_argument("--network", action="store_true", help="WiFi profiles, DNS cache, ARP table")
     feat_g.add_argument("--anti-forensics", action="store_true", help="Detect data clearing/tampering")
-    feat_g.add_argument("--recover", action="store_true", help="Recover deleted records (WAL/freelist)")
+    feat_g.add_argument("--recover", action="store_true", help="Carve URL records from WAL/journal/freelist (may include live data)")
     feat_g.add_argument("--favicons", action="store_true", help="Favicon forensics (icons without a history entry)")
     feat_g.add_argument("--cache", action="store_true", help="Cache forensics (cached pages/images)")
     feat_g.add_argument("--deep", action="store_true", help="Deep extraction (top sites, shortcuts, predictions)")
@@ -287,7 +287,7 @@ def main():
 
     # Deleted record recovery
     if args.recover:
-        if not quiet: print("[*] Recovering deleted records (WAL/freelist/unallocated)...")
+        if not quiet: print("[*] Carving URL records from WAL/journal/freelist (may include live data)...")
         for b, paths in browsers.items():
             bt = engine.resolve_browser_type(b)
             for p in paths:
@@ -295,7 +295,7 @@ def main():
                     recovered = wal_forensics.recover_deleted(bt, p, meta)
                     all_rows.extend(recovered)
                     if recovered and not quiet:
-                        print(f"    {b}: {len(recovered)} deleted records recovered")
+                        print(f"    {b}: {len(recovered)} carved records (may include live data, confirm against the live tables)")
                 except Exception as e:
                     errors.append(f"ERROR recovery {b}: {e}")
 

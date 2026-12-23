@@ -1223,7 +1223,7 @@ function renderSearches(el) {
 
 // ---- Recovered (WAL/Deleted) ----
 function renderRecovered(el) {
-  const recovered = state.artifacts.filter(r => r.artifact === "recovered_history" || r.artifact === "recovered_data");
+  const recovered = state.artifacts.filter(r => r.artifact === "carved_record" || r.artifact === "carved_data");
   const page = state.pages["recovered"] || 0;
   const { items, pagination, total } = paginate(recovered, "recovered", page);
 

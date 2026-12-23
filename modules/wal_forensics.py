@@ -1,12 +1,11 @@
 """
-Frostveil WAL Forensics — recover deleted records from SQLite WAL/journal files.
+Frostveil WAL carving — pull URL strings out of SQLite WAL and journal files.
 
-SQLite Write-Ahead Log (WAL) and rollback journals contain records that were
-deleted or overwritten. This module carves those records to recover browsing
-history, cookies, credentials, and other artifacts that the user attempted
-to erase.
-
-This is a capability that most commercial forensic tools charge thousands for.
+A WAL or rollback journal holds pages that may contain current, superseded or
+deleted records. This module carves URL-like strings from those pages. A carved
+row is NOT proof of deletion: most WAL content is live data not yet checkpointed,
+and the simple string carver cannot tell the two apart. Treat carved rows as a
+lead to confirm against the live tables, not as recovered deleted history.
 """
 import struct, re
 from pathlib import Path
@@ -94,7 +93,7 @@ def _carve_urls_from_pages(pages_data: list) -> list:
         text = data.decode("utf-8", errors="replace")
 
         # Find URLs
-        urls = re.findall(r'(https?://[^\x00-\x1f\s"\'<>]{10,500})', text)
+        urls = re.findall(r'(https?://[^\x00-\x1f\s"\'<>]{3,500})', text)
         for url in urls:
             if url in seen:
                 continue
@@ -115,6 +114,7 @@ def _carve_urls_from_pages(pages_data: list) -> list:
             carved.append({
                 "url": url,
                 "title": title,
+                "note": "carved; may be live, not confirmed deleted",
                 "source": f"page_{page_info['page_number']}_frame_{page_info.get('frame_index', 'n/a')}",
             })
 
@@ -277,7 +277,7 @@ def _recover_chromium(browser, path, meta, rows):
             carved = _carve_urls_from_pages(frames)
             for c in carved:
                 rows.append({
-                    **meta, "browser": browser, "artifact": "recovered_history",
+                    **meta, "browser": browser, "artifact": "carved_record",
                     "profile": str(path.parent), "url": c["url"],
                     "title": c.get("title", ""), "visit_count": None,
                     "visit_time_utc": None,
@@ -294,7 +294,7 @@ def _recover_chromium(browser, path, meta, rows):
             carved = _carve_urls_from_pages(pages)
             for c in carved:
                 rows.append({
-                    **meta, "browser": browser, "artifact": "recovered_history",
+                    **meta, "browser": browser, "artifact": "carved_record",
                     "profile": str(path.parent), "url": c["url"],
                     "title": c.get("title", ""), "visit_count": None,
                     "visit_time_utc": None,
@@ -311,7 +311,7 @@ def _recover_chromium(browser, path, meta, rows):
             carved = _carve_urls_from_pages(freelist_pages)
             for c in carved:
                 rows.append({
-                    **meta, "browser": browser, "artifact": "recovered_history",
+                    **meta, "browser": browser, "artifact": "carved_record",
                     "profile": str(path.parent), "url": c["url"],
                     "title": c.get("title", ""), "visit_count": None,
                     "visit_time_utc": None,
@@ -324,7 +324,7 @@ def _recover_chromium(browser, path, meta, rows):
             carved = _carve_urls_from_pages(unalloc_pages)
             for c in carved:
                 rows.append({
-                    **meta, "browser": browser, "artifact": "recovered_history",
+                    **meta, "browser": browser, "artifact": "carved_record",
                     "profile": str(path.parent), "url": c["url"],
                     "title": c.get("title", ""), "visit_count": None,
                     "visit_time_utc": None,
@@ -342,7 +342,7 @@ def _recover_chromium(browser, path, meta, rows):
                 for s in strings[:100]:
                     if re.match(r'https?://', s) or '@' in s or '.' in s:
                         rows.append({
-                            **meta, "browser": browser, "artifact": "recovered_data",
+                            **meta, "browser": browser, "artifact": "carved_data",
                             "profile": str(path.parent), "url": "",
                             "title": s[:200], "visit_count": None,
                             "visit_time_utc": None,
@@ -366,7 +366,7 @@ def _recover_firefox(path, meta, rows):
                 carved = _carve_urls_from_pages(frames)
                 for c in carved:
                     rows.append({
-                        **meta, "browser": "firefox", "artifact": "recovered_history",
+                        **meta, "browser": "firefox", "artifact": "carved_record",
                         "profile": str(prof), "url": c["url"],
                         "title": c.get("title", ""), "visit_count": None,
                         "visit_time_utc": None,
@@ -383,7 +383,7 @@ def _recover_firefox(path, meta, rows):
                 carved = _carve_urls_from_pages(all_pages)
                 for c in carved:
                     rows.append({
-                        **meta, "browser": "firefox", "artifact": "recovered_history",
+                        **meta, "browser": "firefox", "artifact": "carved_record",
                         "profile": str(prof), "url": c["url"],
                         "title": c.get("title", ""), "visit_count": None,
                         "visit_time_utc": None,

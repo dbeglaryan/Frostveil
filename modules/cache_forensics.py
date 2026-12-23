@@ -24,13 +24,31 @@ def extract(browser, path: Path, meta) -> list:
 SIMPLE_EOF_MAGIC = 0xd4a018c8
 SIMPLE_INITIAL_MAGIC = 0xfcfb6d1ba7725c30
 
+# Chromium block-file cache index magic (little-endian uint32 at the start of "index")
+_BLOCKFILE_MAGIC = 0xC103CAC3
+
+
 def _extract_chromium_cache(browser, path, meta, rows):
-    """Extract Chromium cache entries."""
+    """Extract Chromium Simple Cache entries. Block-file caches are reported, not guessed."""
     cache_dir = path.parent / "Cache" / "Cache_Data"
     if not cache_dir.exists():
         cache_dir = path.parent / "Cache"
     if not cache_dir.exists():
         return
+
+    # Old Chrome/Edge on Windows use the block-file format, which this reader does
+    # not parse. Scanning the data files would report links inside cached pages as
+    # if they were visits, so report the format instead of inventing rows.
+    index = cache_dir / "index"
+    if index.exists():
+        try:
+            magic = struct.unpack_from("<I", index.read_bytes(), 0)[0]
+            if magic == _BLOCKFILE_MAGIC:
+                utils.record_issue("cache_forensics", cache_dir,
+                                   "block-file cache format is not supported", status="unsupported_schema")
+                return
+        except (struct.error, OSError):
+            pass
 
     try:
         # Simple cache format: files named with hex hash
@@ -95,25 +113,22 @@ def _parse_simple_cache_entry(filepath: Path) -> dict:
         # Check for simple cache initial magic at the start
         initial_magic = struct.unpack_from("<Q", data, 0)[0]
         if initial_magic != SIMPLE_INITIAL_MAGIC:
-            # Try to extract URL from raw data as fallback
-            return _extract_url_from_raw_cache(data, filepath)
+            return None  # not a simple-cache entry; do not guess from raw bytes
 
-        # After magic: version(4) + key_length(4) + key_hash(4)
+        # After the 8-byte magic: version(4) + key_length(4) + key_hash(4), padded
+        # to 24 bytes by the struct's 8-byte alignment, so the key starts at 24.
         key_length = struct.unpack_from("<I", data, 12)[0]
         if key_length > 2048 or key_length == 0:
             return None
 
-        key_start = 20
+        key_start = 24
         if key_start + key_length > len(data):
             return None
 
-        url = data[key_start:key_start + key_length].decode("utf-8", errors="replace")
-        if not url.startswith(("http://", "https://", "ftp://")):
-            # Key might have a prefix like "1/" for sub-resources
-            if "/" in url and url.split("/", 1)[1].startswith(("http://", "https://")):
-                url = url.split("/", 1)[1]
-            elif not re.match(r'^[\x20-\x7e]+$', url):
-                return None
+        key = data[key_start:key_start + key_length].decode("utf-8", errors="replace")
+        url = _url_from_cache_key(key)
+        if not url:
+            return None
 
         result = {
             "url": url,
@@ -130,19 +145,23 @@ def _parse_simple_cache_entry(filepath: Path) -> dict:
     except Exception:
         return None
 
-def _extract_url_from_raw_cache(data: bytes, filepath: Path) -> dict:
-    """Fallback: extract URL from cache file by pattern matching."""
-    text = data[:4096].decode("utf-8", errors="replace")
-    urls = re.findall(r'(https?://[^\x00-\x1f\s"\'<>]{10,500})', text)
-    if urls:
-        result = {
-            "url": urls[0],
-            "size": len(data),
-            "timestamp": _file_time_to_iso(filepath),
-        }
-        _parse_http_headers(data[:4096], result)
-        return result
-    return None
+def _url_from_cache_key(key: str) -> str:
+    """The real URL inside a simple-cache key.
+
+    Modern keys look like "1/0/_dk_https://top https://frame https://url"; the
+    resource URL is the last space-separated part. Older keys are just the URL,
+    sometimes behind a numeric "1/" prefix.
+    """
+    if "_dk_" in key:
+        return key.rsplit(" ", 1)[-1] if " " in key else key.split("_dk_", 1)[1]
+    if key.startswith(("http://", "https://", "ftp://")):
+        return key
+    if "/" in key:
+        rest = key.split("/", 1)[1]
+        if rest.startswith(("http://", "https://")):
+            return rest
+    return ""
+
 
 def _parse_http_headers(data: bytes, result: dict):
     """Extract HTTP response headers from cache data."""
@@ -238,9 +257,8 @@ def _parse_firefox_cache_entry(filepath: Path) -> dict:
         # Firefox cache2 stores metadata at the end
         # Last 4 bytes: metadata offset (big-endian)
         meta_offset = struct.unpack_from(">I", data, len(data) - 4)[0]
-        if meta_offset == 0 or meta_offset >= len(data):
-            # Fallback: try to find URL in the data
-            return _extract_url_from_raw_cache(data, filepath)
+        if meta_offset >= len(data):
+            return None  # do not guess a URL from raw cache bytes
 
         metadata = data[meta_offset:-4]
 
