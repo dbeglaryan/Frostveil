@@ -30,6 +30,8 @@ def test_gitignore_covers_every_output_format_and_keeps_fixtures():
 
 @pytest.mark.slow
 def test_built_wheel_contains_the_dashboard(tmp_path):
+    # Only the dedicated "package" CI job installs build; skip here when it is absent.
+    pytest.importorskip("build")
     out = tmp_path / "dist"
     done = subprocess.run([sys.executable, "-m", "build", "--wheel", "--no-isolation", "--outdir", str(out)],
                           cwd=ROOT, capture_output=True, text=True)
