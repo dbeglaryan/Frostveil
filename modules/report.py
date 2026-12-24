@@ -3,7 +3,30 @@ Frostveil Report Generator — comprehensive forensic Markdown report
 with threat analysis, risk scoring, and executive summary.
 """
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
+
+from .utils import VERSION
+
+def _md_cell(text):
+    """A value safe inside a Markdown table cell: no raw pipe or line break."""
+    return str(text).replace("|", "\\|").replace("\n", " ").replace("\r", " ")
+
+
+def _findings_table(md, title, findings, total):
+    if not findings:
+        return
+    md.append(f"### {title}")
+    md.append("")
+    if total > len(findings):
+        md.append(f"Showing {len(findings)} of {total}. Full list in ioc_report.json.")
+        md.append("")
+    md.append("| Type | Severity | URL | Detail |")
+    md.append("|------|----------|-----|--------|")
+    for f in findings:
+        md.append(f"| {_md_cell(f.get('type',''))} | {f.get('severity','')} "
+                  f"| {_md_cell(f.get('url',''))} | {_md_cell(f.get('detail',''))} |")
+    md.append("")
+
 
 def generate(manifest, ioc_report=None, analysis=None):
     out = Path("report.md")
@@ -14,8 +37,8 @@ def generate(manifest, ioc_report=None, analysis=None):
     # Header
     md.append("# Frostveil Browser Forensics Report")
     md.append("")
-    md.append(f"**Generated**: {datetime.utcnow().isoformat()}Z  ")
-    md.append(f"**Frostveil Version**: {manifest.get('frostveil_version', '2.0.0')}  ")
+    md.append(f"**Generated**: {datetime.now(timezone.utc).isoformat()}  ")
+    md.append(f"**Frostveil Version**: {manifest.get('frostveil_version', VERSION)}  ")
     md.append("")
 
     # System info
@@ -56,27 +79,11 @@ def generate(manifest, ioc_report=None, analysis=None):
         md.append(f"- **URLs scanned**: {ioc_report.get('urls_scanned', 0)}")
         md.append("")
 
-        critical = ioc_report.get("critical_findings", [])
-        if critical:
-            md.append("### Critical Findings")
-            md.append("")
-            md.append("| Type | Severity | URL/Detail |")
-            md.append("|------|----------|------------|")
-            for f in critical[:20]:
-                url = f.get("url", f.get("detail", ""))[:80]
-                md.append(f"| {f.get('type', '')} | {f.get('severity', '')} | `{url}` |")
-            md.append("")
+        _findings_table(md, "Critical Findings", ioc_report.get("critical_findings", []),
+                        ioc_report.get("critical_count", len(ioc_report.get("critical_findings", []))))
 
-        high = ioc_report.get("high_findings", [])
-        if high:
-            md.append("### High Severity Findings")
-            md.append("")
-            md.append("| Type | Severity | URL/Detail |")
-            md.append("|------|----------|------------|")
-            for f in high[:15]:
-                url = f.get("url", f.get("detail", ""))[:80]
-                md.append(f"| {f.get('type', '')} | {f.get('severity', '')} | `{url}` |")
-            md.append("")
+        _findings_table(md, "High Severity Findings", ioc_report.get("high_findings", []),
+                        ioc_report.get("high_count", len(ioc_report.get("high_findings", []))))
 
         time_anomalies = ioc_report.get("time_anomalies", [])
         if time_anomalies:
@@ -107,6 +114,7 @@ def generate(manifest, ioc_report=None, analysis=None):
             md.append(f"- **Unique domains**: {domain_intel.get('unique_domains', 0):,}")
             md.append(f"- **Browsing diversity**: {domain_intel.get('diversity_score', 0)} bits")
             md.append(f"- **One-time domains**: {domain_intel.get('one_time_domains_count', 0):,}")
+            md.append(f"- **Based on**: {domain_intel.get('basis', 'unknown')}")
             md.append("")
             top = domain_intel.get("top_50_domains", [])[:15]
             if top:
@@ -127,6 +135,7 @@ def generate(manifest, ioc_report=None, analysis=None):
             md.append(f"- **Avg duration**: {sessions.get('avg_duration_minutes', 0)} min")
             md.append(f"- **Avg pages/session**: {sessions.get('avg_pages_per_session', 0)}")
             md.append(f"- **Longest session**: {sessions.get('longest_session_minutes', 0)} min")
+            md.append(f"- **Based on**: {sessions.get('basis', 'unknown')}")
             md.append("")
 
         # Credential analysis
@@ -137,12 +146,12 @@ def generate(manifest, ioc_report=None, analysis=None):
             md.append(f"- **Total saved credentials**: {creds['total_credentials']}")
             md.append(f"- **Unique domains**: {creds.get('unique_domains', 0)}")
             md.append(f"- **Decrypted**: {creds.get('decrypted_count', 0)}")
-            md.append(f"- **Password reuse detected**: {'YES' if creds.get('reuse_risk') else 'No'}")
+            md.append(f"- **Usernames used on several sites**: {len(creds.get('shared_usernames', {}))}")
             md.append("")
-            if creds.get("reused_usernames"):
-                md.append("**Reused credentials (cross-site):**")
+            if creds.get("shared_usernames"):
+                md.append("**Same username on several sites** (passwords are compared only by the password audit):")
                 md.append("")
-                for user, domains in list(creds["reused_usernames"].items())[:10]:
+                for user, domains in list(creds["shared_usernames"].items())[:10]:
                     md.append(f"- `{user}` used on: {', '.join(domains[:5])}")
                 md.append("")
 
@@ -167,7 +176,10 @@ def generate(manifest, ioc_report=None, analysis=None):
         if privacy:
             md.append("### Privacy Exposure Score")
             md.append("")
-            md.append(f"**Overall exposure**: {privacy.get('overall_exposure_score', 0)}/100")
+            md.append(f"**Overall exposure**: {privacy.get('overall_exposure_score', 0)}/100 (highest category)")
+            if privacy.get("not_collected"):
+                md.append("")
+                md.append(f"**Not collected**: {', '.join(privacy['not_collected'])}")
             md.append("")
             cats = privacy.get("category_scores", {})
             if cats:
@@ -198,7 +210,7 @@ def generate(manifest, ioc_report=None, analysis=None):
 
     # Footer
     md.append("---")
-    md.append("*Generated by Frostveil v2.0.0 — Browser Forensics Toolkit*")
+    md.append("*Generated by Frostveil v{VERSION} — Browser Forensics Toolkit*")
     md.append("")
 
     out.write_text("\n".join(md), encoding="utf-8")

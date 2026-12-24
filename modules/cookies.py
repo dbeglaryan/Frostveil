@@ -4,7 +4,7 @@ Frostveil Cookie Extraction — with Chromium AES-GCM decryption.
 Decrypts encrypted_value blobs using the master key from Local State.
 Falls back to plaintext for Firefox and pre-v80 Chromium.
 """
-import sqlite3, json
+import json
 from pathlib import Path
 from . import utils, crypto
 
@@ -25,7 +25,7 @@ def _extract_chromium_cookies(browser, path, meta, rows):
     master_key = crypto.get_chromium_master_key(path.parent)
 
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
         cur.execute("""
             SELECT host_key, name, value, encrypted_value,
@@ -71,7 +71,7 @@ def _extract_chromium_cookies(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Cookies extracted from {ck} ({len(rows)} entries, key={'found' if master_key else 'missing'})")
     except Exception as e:
-        utils.log_line(f"Error cookies {browser}: {e}")
+        utils.record_issue("cookies", ck, e)
 
 def _extract_firefox_cookies(path, meta, rows):
     profs = path.glob("*.default*") if path.is_dir() else []
@@ -81,7 +81,7 @@ def _extract_firefox_cookies(path, meta, rows):
         if not tmp:
             continue
         try:
-            con = sqlite3.connect(str(tmp))
+            con = utils.open_copy(tmp)
             cur = con.cursor()
             cur.execute("""
                 SELECT host, name, value, path, expiry, isSecure, isHttpOnly,
@@ -108,7 +108,7 @@ def _extract_firefox_cookies(path, meta, rows):
                 })
             con.close()
         except Exception as e:
-            utils.log_line(f"Error cookies firefox {prof}: {e}")
+            utils.record_issue("cookies", ck, e)
 
 # ---------------------------------------------------------------------------
 # Cookie classification

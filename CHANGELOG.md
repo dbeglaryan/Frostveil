@@ -5,6 +5,73 @@ All notable changes to Frostveil are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Records from different browser profiles no longer get mixed or lost when profiles are read in parallel
+- The newest records, still held in a database's `-wal` or `-journal` file, are now read
+- Sources that are locked, damaged, empty or in an unknown format are listed on screen and under `collection_issues` in the manifest
+- One bad value no longer hides the rest of a table
+- Firefox profiles are found whatever their folder is called
+- Firefox bookmarks are read from the bookmark table, not the history table, so visited pages are no longer reported as bookmarks and tags are not counted twice
+- Firefox downloads are read from the modern annotation store in places.sqlite, with the right dates
+- A Chrome download through several redirects is one record showing the file's real source, not one record per hop
+- Media history dates were centuries off (counted from 1601, not 1970) and watch time per site was never read; both are fixed
+- HSTS entries are read from the current file format, not only the old one
+- An extension that can run on all sites is scored as a risk again (Manifest V3 host permissions were ignored), and many narrow hosts no longer add up to critical
+- A Firefox theme or language pack no longer stops the extension list, and add-on descriptions are read
+- Firefox preferences keep the profile they came from and the whole value, including query strings
+- Top Sites rank is no longer shown as a visit count, and the URL-prediction table is read from the right name
+- Chromium sessions are parsed from the real command format, so a tab's URL and title are read correctly instead of a regex guess that glued them together
+- The browser cache reader no longer reports links found inside cached pages as if they were visits; an unsupported block-file cache is reported, not guessed
+- WAL/journal carving no longer calls its results "recovered deleted history": carved rows are labelled as possibly live and must be confirmed against the live tables
+- The manifest integrity record no longer poses as a tamper-proof signature. By default it is a labelled SHA-256 checksum; pass --sign-key with a secret for a real keyed HMAC-SHA256 signature
+- App-bound (v20) and empty passwords are no longer counted as decrypted; the decrypted count reflects only passwords actually recovered
+- LocalStorage is now read properly: a real pure-Python LevelDB reader (write-ahead log and Snappy-compressed tables) decodes Chromium's keys and values instead of guessing, and Firefox's old and modern stores are read with the right origins
+- Temporary copies are private to each run and are removed even when a run stops early
+- CSV and SQLite output keep every column when record types have different fields
+- Half an emoji in a title no longer stops the run
+- Page titles and links from visited sites can no longer run code in the dashboard
+- Dashboard search works from every view, and its paging works
+- The Recovered, Cache and Favicons views show the records the extractors write
+- The dashboard says "not checked" instead of zero, and explains when records could not be loaded
+- Session cookie values, stored secrets and card numbers in the dashboard stay hidden until clicked
+- The dashboard CSV export keeps zeros and nested values and cannot be run as a spreadsheet formula
+- Every dashboard view shows the case host and time, and names it in the browser tab
+- The menu shows a record count on each view and dims the empty ones
+- Empty views explain themselves instead of showing bare table headings
+- The dashboard is usable on a narrow window, prints on white paper, and remembers the view on reload
+- Secondary text meets the contrast rule, and the risky-downloads list shows only high-risk files
+- The installed package now contains the dashboard, so `frostveil-dashboard` works after `pip install`
+- Reports, exports, the bundle and the dashboard all show one version number
+- `.gitignore` covers every output format and keeps the test fixtures
+- CI builds the package and checks it installs and serves the dashboard
+- Corrected the Docker example and the dashboard feature list in the README
+- Visits, sessions and active days count every recorded visit, not only the last one per page, and other record types no longer count as visits
+- Times with and without a zone no longer stop the threat scan. One failing scan is recorded and the case is still saved
+- Expiry dates are no longer treated as activity
+- Night activity uses the computer's local time and history only
+- A shared username is no longer called password reuse
+- An icon without a history entry is reported as a low-confidence lead, compared within its own profile
+- Ordinary sites with an l, 1 or 0 in the name are no longer reported as phishing
+- STIX, CASE and Elasticsearch exports use valid timestamps, give each record its own stable id, and no longer carry passwords or cookie values
+- The bodyfile export survives a pipe or line break in a title
+- The PDF report keeps accented letters and shows a visible code for other scripts, instead of question marks
+- The signed manifest now covers the reports and exports, which are written before it is signed
+- Reports say how many findings exist when a list is shortened
+- CSV output is readable in Excel, and `--spreadsheet-safe` writes a copy that spreadsheets cannot run as a formula
+- Every file carries one version number
+
+### Security
+- The dashboard opens only with a link that is new each time it starts. Other websites, other users and other host names are refused
+- The dashboard warns before it listens on the network
+
+### Changed
+- Privacy exposure is the highest category, not an average, and names what was not collected
+- `analysis_report.json`: `reuse_risk` and `reused_usernames` are replaced by `shared_usernames`
+- Digits used as letters, such as `g00gle` or `paypa1`, are now checked against the site name, with or without `www`
+- Short brand names allow one changed letter, so ordinary words are less likely to be flagged
+
 ## [2.1.0] - 2026-03-22
 
 ### Added

@@ -3,7 +3,7 @@ Frostveil Autofill Extraction — extract saved form data, addresses, credit car
 
 Extracts from Chromium 'Web Data' and Firefox formhistory.
 """
-import sqlite3, json
+import json
 from pathlib import Path
 from . import utils, crypto
 
@@ -23,7 +23,7 @@ def _extract_chromium_autofill(browser, path, meta, rows):
     if not tmp:
         return
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
         cur.execute("""
             SELECT name, value, count, date_created, date_last_used
@@ -46,7 +46,7 @@ def _extract_chromium_autofill(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Autofill extracted from {webdata}")
     except Exception as e:
-        utils.log_line(f"Error autofill {browser}: {e}")
+        utils.record_issue("autofill", webdata, e)
 
 def _extract_chromium_credit_cards(browser, path, meta, rows):
     webdata = path.parent / "Web Data"
@@ -57,7 +57,7 @@ def _extract_chromium_credit_cards(browser, path, meta, rows):
     master_key = crypto.get_chromium_master_key(path.parent)
 
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
         cur.execute("""
             SELECT name_on_card, expiration_month, expiration_year,
@@ -91,7 +91,7 @@ def _extract_chromium_credit_cards(browser, path, meta, rows):
             })
         con.close()
     except Exception as e:
-        utils.log_line(f"Error credit_cards {browser}: {e}")
+        utils.record_issue("autofill", webdata, e)
 
 def _extract_chromium_addresses(browser, path, meta, rows):
     webdata = path.parent / "Web Data"
@@ -99,7 +99,7 @@ def _extract_chromium_addresses(browser, path, meta, rows):
     if not tmp:
         return
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
         # Try newer schema first, fall back to older
         try:
@@ -127,18 +127,18 @@ def _extract_chromium_addresses(browser, path, meta, rows):
             pass  # Table may not exist
         con.close()
     except Exception as e:
-        utils.log_line(f"Error addresses {browser}: {e}")
+        utils.record_issue("autofill", webdata, e)
 
 def _extract_firefox_autofill(path, meta, rows):
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         fh = prof / "formhistory.sqlite"
         tmp = utils.safe_copy(fh)
         if not tmp:
             continue
         try:
-            con = sqlite3.connect(str(tmp))
+            con = utils.open_copy(tmp)
             cur = con.cursor()
             cur.execute("""
                 SELECT fieldname, value, timesUsed, firstUsed, lastUsed
@@ -160,4 +160,4 @@ def _extract_firefox_autofill(path, meta, rows):
                 })
             con.close()
         except Exception as e:
-            utils.log_line(f"Error autofill firefox {prof}: {e}")
+            utils.record_issue("autofill", prof, e)

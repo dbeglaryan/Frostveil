@@ -28,69 +28,73 @@ SNSS_CMD_SET_SELECTED_NAV = 7
 SNSS_CMD_SET_TAB_EXTENSION = 9
 SNSS_CMD_SET_PINNED = 12
 
-def _parse_snss(data: bytes) -> list:
-    """
-    Parse Chromium SNSS (Session/Tab) binary format.
-    Format: "SNSS" magic + version(4) + repeated [size(2) + command_id(1) + payload]
-    Extracts tab URLs and navigation entries.
-    """
-    entries = []
-    if len(data) < 8:
-        return entries
-    # Check magic
-    if data[:4] != b"SNSS":
-        return entries
+class _Pickle:
+    """Reads the fields of a Chromium Pickle: 4-byte-aligned ints and strings."""
 
-    pos = 8  # Skip magic + version
-    while pos + 2 < len(data):
+    def __init__(self, data):
+        self.data = data
+        self.pos = 0
+
+    def _advance(self, n):
+        start = self.pos
+        self.pos += n + ((-n) % 4)  # Pickle pads every field to 4 bytes
+        if self.pos > len(self.data):
+            raise ValueError("short pickle")
+        return self.data[start:start + n]
+
+    def int32(self):
+        return struct.unpack("<i", self._advance(4))[0]
+
+    def string(self):
+        n = self.int32()
+        if n < 0 or n > len(self.data):
+            raise ValueError("bad string length")
+        return self._advance(n).decode("utf-8", "replace")
+
+    def string16(self):
+        count = self.int32()  # number of UTF-16 code units, not bytes
+        if count < 0 or count * 2 > len(self.data):
+            raise ValueError("bad string16 length")
+        return self._advance(count * 2).decode("utf-16-le", "replace")
+
+
+def _parse_snss(data: bytes, nav_command: int) -> list:
+    """
+    Parse a Chromium SNSS (Session/Tabs) file.
+
+    Layout: "SNSS" + version(4) + repeated [size(2) + command_id(1) + payload].
+    A navigation command's payload is a 4-byte pickle size then a Pickle holding
+    tab id, index, URL and the UTF-16 title. The file is an append log, so the
+    last write for a (tab, index) wins.
+    """
+    if len(data) < 8 or data[:4] != b"SNSS":
+        return []
+    latest = {}
+    order = []
+    pos = 8
+    while pos + 3 <= len(data):
         try:
-            # Read payload size (2 bytes, little-endian)
             size = struct.unpack_from("<H", data, pos)[0]
             pos += 2
             if size == 0 or pos + size > len(data):
                 break
             payload = data[pos:pos + size]
             pos += size
+            if payload and payload[0] == nav_command and len(payload) > 9:
+                pk = _Pickle(payload[1 + 4:])  # skip command id and the 4-byte pickle size
+                tab_id = pk.int32()
+                index = pk.int32()
+                url = pk.string()
+                title = pk.string16()
+                if url.startswith(("http://", "https://", "ftp://", "file://")):
+                    key = (tab_id, index)
+                    if key not in latest:
+                        order.append(key)
+                    latest[key] = {"url": url, "title": title, "tab": tab_id, "index": index}
+        except (ValueError, struct.error):
+            continue
+    return [latest[k] for k in order]
 
-            if len(payload) < 1:
-                continue
-            cmd_id = payload[0]
-
-            # Command 6: UpdateTabNavigation — contains URL
-            if cmd_id == SNSS_CMD_UPDATE_TAB_NAV and len(payload) > 10:
-                _parse_nav_entry(payload[1:], entries)
-
-        except Exception:
-            break
-
-    return entries
-
-def _parse_nav_entry(data: bytes, entries: list):
-    """Extract URL and title from a navigation entry payload."""
-    try:
-        # Navigation entries have: tab_id(4) + index(4) + url_length(4) + url + ...
-        if len(data) < 12:
-            return
-        # Try to find URL string in the payload
-        # URLs are stored as length-prefixed strings
-        text = data.decode("utf-8", errors="replace")
-        # Extract URLs using pattern matching
-        import re
-        urls = re.findall(r'https?://[^\x00\x01\x02\x03\x04\x05\s]{5,500}', text)
-        for url in urls:
-            # Try to find title near the URL
-            url_pos = text.find(url)
-            # Get surrounding text as potential title
-            after = text[url_pos + len(url):url_pos + len(url) + 200]
-            title = ""
-            # Title is often the next readable string
-            readable = re.findall(r'[\x20-\x7e]{5,100}', after)
-            if readable:
-                title = readable[0].strip()
-
-            entries.append({"url": url, "title": title})
-    except Exception:
-        pass
 
 def _extract_chromium_sessions(browser, path, meta, rows):
     """Extract session data from Chromium Session and Tabs files."""
@@ -113,44 +117,24 @@ def _extract_chromium_sessions(browser, path, meta, rows):
     for sess_name, sess_file in session_files:
         try:
             raw = sess_file.read_bytes()
-            entries = _parse_snss(raw)
-
-            if entries:
-                for entry in entries:
-                    rows.append({
-                        **meta, "browser": browser, "artifact": "session",
-                        "profile": str(path.parent),
-                        "url": entry.get("url", ""),
-                        "title": entry.get("title", ""),
-                        "visit_count": None,
-                        "visit_time_utc": None,
-                        "extra": json.dumps({
-                            "source_file": sess_name,
-                            "file_size": len(raw),
-                        })
+            # "Tabs" files use command id 1; "Session" files use command id 6
+            nav_command = 1 if "Tabs" in sess_name else 6
+            for entry in _parse_snss(raw, nav_command):
+                rows.append({
+                    **meta, "browser": browser, "artifact": "session",
+                    "profile": str(path.parent),
+                    "url": entry["url"],
+                    "title": entry["title"],
+                    "visit_count": None,
+                    "visit_time_utc": None,
+                    "extra": json.dumps({
+                        "source_file": sess_name,
+                        "tab": entry["tab"],
+                        "index": entry["index"],
                     })
-            else:
-                # Fallback: extract URLs with regex from raw bytes
-                _extract_urls_from_binary(raw, browser, path, meta, rows, sess_name)
-
+                })
         except Exception as e:
-            utils.log_line(f"Error session {browser} {sess_name}: {e}")
-
-def _extract_urls_from_binary(data: bytes, browser, path, meta, rows, source):
-    """Fallback URL extraction from binary session data."""
-    import re
-    text = data.decode("utf-8", errors="replace")
-    urls = set(re.findall(r'https?://[^\x00-\x1f\s"\'<>]{10,500}', text))
-    for url in urls:
-        rows.append({
-            **meta, "browser": browser, "artifact": "session",
-            "profile": str(path.parent),
-            "url": url,
-            "title": "",
-            "visit_count": None,
-            "visit_time_utc": None,
-            "extra": json.dumps({"source_file": source, "method": "binary_regex"})
-        })
+            utils.record_issue("sessions", sess_file, e)
 
 # ---------------------------------------------------------------------------
 # Firefox sessionstore.jsonlz4 parser
@@ -235,7 +219,7 @@ def _extract_firefox_sessions(path, meta, rows):
     """Extract Firefox session data from sessionstore.jsonlz4."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         # Current session
         ss = prof / "sessionstore.jsonlz4"
         if ss.exists():
@@ -261,7 +245,7 @@ def _parse_firefox_session_file(filepath, prof, meta, rows, source):
         data = json.loads(decompressed.decode("utf-8"))
         _extract_session_tabs(data, prof, meta, rows, source)
     except Exception as e:
-        utils.log_line(f"Error firefox session {filepath}: {e}")
+        utils.record_issue("sessions", filepath, e)
 
 def _extract_session_tabs(session_data: dict, prof, meta, rows, source):
     """Extract tabs from Firefox session JSON data."""

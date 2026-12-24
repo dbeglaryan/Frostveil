@@ -1,6 +1,6 @@
 # Frostveil
 
-**Advanced browser forensics, credential extraction, and threat analysis toolkit.**
+**A browser forensics, credential extraction, and threat analysis toolkit (under active repair — see Status below).**
 
 ![CI](https://github.com/dbeglaryan/Frostveil/actions/workflows/ci.yml/badge.svg)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)
@@ -13,6 +13,44 @@
 Frostveil is a pure-Python browser forensics toolkit designed for penetration testers, DFIR analysts, and security researchers. It extracts, correlates, and analyzes browser artifacts across all major Chromium-based and Firefox browsers on Windows, macOS, and Linux. All extraction, analysis, and reporting runs without third-party dependencies.
 
 **15,000+ lines of pure Python across 39 modules.**
+
+## Status: what is reliable and what is not
+
+This project is under active repair. Some parts have been reworked and tested;
+others have known faults. Do not rely on Frostveil for a real investigation until
+the parts you need are listed as reliable here.
+
+**Reworked and tested (synthetic data, Windows):**
+- Collection: records stay with the right profile, the newest records in a `-wal`
+  file are read, and any source that could not be read is listed on screen and in
+  the manifest instead of looking like "no data".
+- Browsing history, bookmark and search *reading* for Chromium, visit-level counts
+  and sessions.
+- Firefox bookmarks and downloads, Chromium sessions, media history, HSTS,
+  extensions, preferences and Top Sites are read from the correct tables and formats.
+- The browser cache reader no longer invents visits from links inside cached pages.
+- Chromium LocalStorage is read with a real LevelDB reader (log + Snappy tables);
+  Firefox LocalStorage is read from both the old and the modern stores.
+- The threat scan no longer flags ordinary sites, and night activity uses local time.
+- Reports and exports (HTML, PDF, Markdown, STIX, CASE, Elasticsearch, bodyfile):
+  valid timestamps, stable record ids, no leaked passwords or cookie values, and a
+  signed manifest that covers them.
+- The dashboard: it opens only with the link printed at start, shows stored text as
+  text, hides secrets until clicked, and says "not checked" instead of a green zero.
+
+**Known faults, not yet fixed:**
+- The Firefox cache2 metadata offset is approximate (the per-chunk hash region is
+  not accounted for), so its dates and sizes may be off. Treat them as a lead.
+- WAL/journal carving finds URL strings but cannot prove a row was deleted; carved
+  rows are labelled as possibly live, and must be confirmed against the live tables.
+- Password decryption has not been independently reviewed. Do not present
+  decrypted credentials as proof.
+- The default manifest checksum is not tamper-evidence (see above); use
+  `--sign-key` with a secret key for a real signature.
+- Nothing has been tested on macOS or Linux, or against a real browser profile.
+
+The full list of known issues, and the plan to fix them, is tracked outside this
+repository.
 
 ## Features
 
@@ -27,7 +65,7 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 
 ### Advanced Forensics
 - **Deleted record recovery** -- carves SQLite WAL files, journals, and freelist pages to recover erased history, cookies, and credentials
-- **Favicon forensics** -- detects ghost visits (favicon exists but history was cleared)
+- **Favicon forensics** -- finds pages with a stored icon but no history entry, a lead that history expired or was cleared
 - **Cache forensics** -- extracts cached pages, images, and resources
 - **Deep extraction** -- top sites, shortcuts, URL predictions, and typed URLs
 - **Anti-forensics detection** -- identifies history clearing, timestamp anomalies, selective deletion, and database vacuum indicators
@@ -37,7 +75,7 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 
 ### Threat Intelligence and Analysis
 - **IOC engine** -- regex-based threat pattern matching, DGA domain detection via Shannon entropy, homoglyph/typosquatting detection, behavioral anomaly analysis, and data exfiltration heuristics
-- **Forensic analyzer** -- cross-artifact correlation, session reconstruction, domain frequency analysis, credential reuse detection, download risk scoring, and privacy exposure assessment
+- **Forensic analyzer** -- cross-artifact correlation, session reconstruction, domain frequency analysis, usernames shared between sites, download risk scoring, and privacy exposure assessment
 - **Password audit** -- entropy scoring, pattern detection (keyboard walks, sequences, dates), common password matching, and reuse matrix
 
 ### Security Assessment
@@ -62,14 +100,15 @@ Frostveil is a pure-Python browser forensics toolkit designed for penetration te
 - Stealth mode with process name masking
 - AES-256-GCM encrypted output bundles
 - Execution trace cleanup
-- In-memory database processing (no temp files on disk)
+- Works on private temporary copies, removed when the run ends. The original files are not changed
+- Lists every source it could not read, on screen and in the manifest
 
 ### Forensic Export Formats
 - **STIX 2.1** -- threat intelligence bundle compatible with TAXII feeds and MISP
 - **Bodyfile** -- Sleuthkit/mactime-compatible timeline format for integration with forensic suites
-- **CASE/UCO** -- Cyber-investigation Analysis Standard Expression ontology format
-- **Elasticsearch** -- bulk NDJSON for direct import into Elasticsearch/OpenSearch/Splunk
-- **PDF report** -- court-ready forensic report with evidence chain documentation
+- **CASE/UCO** -- Cyber-investigation Analysis Standard Expression ontology format (experimental, not yet validated against the ontology)
+- **Elasticsearch** -- bulk NDJSON for Elasticsearch or OpenSearch (Splunk can read the `--format jsonl` output)
+- **PDF report** -- a forensic summary report. Review it before relying on it as evidence
 
 ### Plugin Architecture
 - Community plugin system supporting extractor, analyzer, and exporter plugin types
@@ -165,7 +204,7 @@ python main.py --credentials --user-password "P@ssw0rd" --format json --out evid
 | `--network`         | WiFi profiles, DNS cache, ARP table          |
 | `--anti-forensics`  | Detect history clearing and tampering        |
 | `--recover`         | Recover deleted records from WAL/freelist    |
-| `--favicons`        | Favicon forensics and ghost visit detection  |
+| `--favicons`        | Favicons, and icons without a history entry  |
 | `--cache`           | Cache forensics (cached pages and images)    |
 | `--deep`            | Deep extraction (top sites, shortcuts, predictions) |
 | `--prefs`           | Mine browser preferences and settings        |
@@ -230,6 +269,8 @@ python main.py --credentials --user-password "P@ssw0rd" --format json --out evid
 
 Frostveil includes a local web dashboard for interactive analysis of extraction results. It is a single-page application served by Python's built-in HTTP server with no external dependencies.
 
+Open it with the full link printed in the terminal. The link is new each time the dashboard starts, and nothing can be read without it.
+
 ```bash
 # Launch after extraction
 python main.py --full --format json --out evidence.json --dashboard
@@ -240,12 +281,11 @@ python server.py --data evidence.json --port 9090 --no-open
 ```
 
 The dashboard provides 26 views including:
-- Summary view with artifact counts and risk scores
-- Artifact browser with filtering by type and browser
-- Search across all extracted data
-- Timeline visualization
+- Summary view with artifact counts and risk scores, and a list of any source that could not be fully read
+- One view per artifact type, each a searchable, paged table
+- A search box across all extracted data
+- Timeline with activity-by-hour and activity-by-day charts
 - IOC and threat analysis results
-- Domain drill-down
 - Media history and site engagement views
 - Compromised credentials view
 - Windows artifacts view
@@ -335,7 +375,7 @@ Every extraction run produces a signed manifest (`manifest.json` + `manifest.jso
 - Host metadata (hostname, username, OS, timestamp)
 - Error log
 
-The manifest is signed with HMAC-SHA256 using a machine-derived key, providing tamper detection for the output chain of custody. If the HMAC module is unavailable, Frostveil falls back to a SHA-256 hash of the manifest.
+By default the manifest gets a SHA-256 integrity checksum (`manifest.json.sig`). This catches accidental change, but it is **not** proof against tampering: anyone who can run the tool can recompute it. For a signature a third party cannot forge, pass `--sign-key FILE` (or set `FROSTVEIL_SIGNING_KEY`) with a secret the examiner keeps off the machine; the manifest is then signed with a keyed HMAC-SHA256.
 
 ## Development
 

@@ -122,7 +122,7 @@ def _extract_chromium_prefs(browser, path, meta, rows):
 
         utils.log_line(f"Preferences mined from {prefs_file}")
     except Exception as e:
-        utils.log_line(f"Error prefs {browser}: {e}")
+        utils.record_issue("preference_mining", prefs_file, e)
 
 def _extract_chromium_secure_prefs(browser, path, meta, rows):
     """Extract from Secure Preferences (tamper-protected settings)."""
@@ -152,13 +152,13 @@ def _extract_chromium_secure_prefs(browser, path, meta, rows):
                          }))
 
     except Exception as e:
-        utils.log_line(f"Error secure prefs {browser}: {e}")
+        utils.record_issue("preference_mining", secure_file, e)
 
 def _extract_firefox_prefs(path, meta, rows):
     """Extract Firefox preferences from prefs.js."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         prefs_js = prof / "prefs.js"
         if not prefs_js.exists():
             continue
@@ -168,10 +168,16 @@ def _extract_firefox_prefs(path, meta, rows):
 
             # Parse user_pref() calls
             prefs = {}
-            for match in re.finditer(r'user_pref\("([^"]+)",\s*(.+?)\);', content):
+            # Each user_pref is one line; parse the value as JSON so escapes and
+            # quoted strings stay whole, not cut at the first ");".
+            for match in re.finditer(r'user_pref\("([^"]+)",\s*(.+?)\);\s*$', content, re.MULTILINE):
                 key = match.group(1)
-                val = match.group(2).strip().strip('"')
-                prefs[key] = val
+                raw_val = match.group(2).strip()
+                try:
+                    parsed = json.loads(raw_val)
+                except (ValueError, TypeError):
+                    parsed = raw_val.strip('"')
+                prefs[key] = parsed if isinstance(parsed, str) else json.dumps(parsed)
 
             # Interesting preferences
             interesting = {
@@ -196,13 +202,13 @@ def _extract_firefox_prefs(path, meta, rows):
 
             utils.log_line(f"Firefox prefs mined from {prefs_js}")
         except Exception as e:
-            utils.log_line(f"Error firefox prefs {prof}: {e}")
+            utils.record_issue("preference_mining", prefs_js, e)
 
 def _add(rows, meta, browser, path, setting_name, value, extra):
     """Helper to add a preference row."""
     rows.append({
         **meta, "browser": browser, "artifact": "preference",
-        "profile": str(path.parent) if hasattr(path, 'parent') else str(path),
+        "profile": str(path if path.is_dir() else path.parent),
         "url": value,
         "title": setting_name,
         "visit_count": None,

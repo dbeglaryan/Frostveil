@@ -11,8 +11,7 @@ Implements:
 - Password age analysis
 """
 import math, re, json, collections, hashlib
-from datetime import datetime
-from . import utils
+from urllib.parse import urlparse
 
 # Common weak passwords (top 100 from breach databases)
 COMMON_PASSWORDS = {
@@ -66,7 +65,9 @@ def analyze_all(rows: list) -> dict:
 
         # Track reuse
         pwd_hash = hashlib.sha256(password.encode()).hexdigest()[:16]
-        password_hashes[pwd_hash].append(url)
+        site = urlparse(url).netloc.lower() or url
+        if site not in password_hashes[pwd_hash]:  # one login saved in two profiles is not reuse
+            password_hashes[pwd_hash].append(site)
         username_passwords[username].append({"url": url, "strength": analysis["score"]})
 
     # Reuse analysis
@@ -90,6 +91,7 @@ def analyze_all(rows: list) -> dict:
         "average_score": round(sum(scores) / max(len(scores), 1), 1),
         "strength_distribution": strength_dist,
         "reused_passwords": len(reused),
+        "reuse_status": "checked" if results else "not determinable",
         "reuse_details": {h: urls for h, urls in list(reused.items())[:10]},
         "common_passwords_found": sum(1 for r in results if r.get("is_common")),
         "weakest_passwords": [{

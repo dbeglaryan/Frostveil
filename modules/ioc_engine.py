@@ -10,8 +10,7 @@ Implements:
 - Data exfiltration heuristics
 - Phishing domain detection (homoglyph/typosquatting)
 """
-import re, math, json, collections
-from datetime import datetime, timedelta
+import re, math, collections
 from urllib.parse import urlparse
 from . import utils
 
@@ -60,6 +59,9 @@ DANGEROUS_PERMISSIONS = {
     "tabs": 40,
     "history": 50,
     "bookmarks": 30,
+    "scripting": 60,
+    "declarativeNetRequest": 55,
+    "declarativeNetRequestWithHostAccess": 70,
     "<all_urls>": 80,
     "http://*/*": 70,
     "https://*/*": 70,
@@ -166,10 +168,10 @@ def _is_dga_domain(domain: str) -> tuple:
 HOMOGLYPHS = {
     "a": ["а", "ɑ", "α"],  # Cyrillic a, Latin alpha, Greek alpha
     "e": ["е", "ε", "ё"],
-    "o": ["о", "ο", "0"],
+    "o": ["о", "ο"],
     "c": ["с", "ϲ"],
     "p": ["р", "ρ"],
-    "i": ["і", "ι", "1", "l"],
+    "i": ["і", "ι"],
     "d": ["ԁ", "ɗ"],
     "g": ["ɡ", "ǥ"],
     "n": ["ɴ", "η"],
@@ -179,13 +181,24 @@ HOMOGLYPHS = {
     "y": ["у", "γ"],
 }
 
+_REAL_LETTER = {fake: real for real, fakes in HOMOGLYPHS.items() for fake in fakes}
+
 def _detect_homoglyphs(domain: str) -> list:
     """Detect homoglyph characters in domain that could indicate phishing."""
     findings = []
-    for char in domain:
-        for real_char, fakes in HOMOGLYPHS.items():
-            if char in fakes:
-                findings.append(f"homoglyph '{char}' looks like '{real_char}'")
+    for label in domain.lower().split("."):
+        if label.startswith("xn--"):
+            try:
+                label = label[4:].encode("ascii").decode("punycode")
+            except UnicodeError:
+                continue
+        fakes = {c: _REAL_LETTER[c] for c in label if c in _REAL_LETTER}
+        # A name written wholly in another alphabet is normal. It is suspicious when
+        # look-alikes are mixed with Latin letters, or when it reads as a known brand.
+        mixed = any("a" <= c <= "z" for c in label)
+        reads_as = "".join(_REAL_LETTER.get(c, c) for c in label)
+        if fakes and (mixed or reads_as in TOP_DOMAINS_FOR_TYPOSQUAT):
+            findings.extend(f"homoglyph '{c}' looks like '{real}'" for c, real in fakes.items())
     return findings
 
 TOP_DOMAINS_FOR_TYPOSQUAT = [
@@ -194,15 +207,28 @@ TOP_DOMAINS_FOR_TYPOSQUAT = [
     "outlook", "dropbox", "chase", "wellsfargo", "bankofamerica",
 ]
 
+def _site_name(domain: str) -> str:
+    """The registered name: "google" for www.google.com and www.google.co.uk."""
+    labels = domain.split(".")
+    if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "org", "net", "ac", "gov"):
+        return labels[-3]
+    return labels[-2] if len(labels) > 1 else labels[0]
+
+def _is_whitelisted(domain: str) -> bool:
+    return any(domain == d or domain.endswith("." + d) for d in WHITELIST_DOMAINS)
+
 def _detect_typosquat(domain: str) -> list:
     """Detect possible typosquatting of popular domains."""
     findings = []
-    label = domain.split(".")[0].lower()
+    label = _site_name(domain.lower())
+    if label in TOP_DOMAINS_FOR_TYPOSQUAT:
+        return findings
+    # Digits that imitate letters, as in g00gle or paypa1
+    spelled = {label.replace("0", "o").replace("1", one) for one in ("l", "i")}
     for target in TOP_DOMAINS_FOR_TYPOSQUAT:
-        if label == target:
-            continue
         dist = _levenshtein(label, target)
-        if 1 <= dist <= 2:
+        # Two changes in a short name reach ordinary words, such as chess and chase
+        if target in spelled or dist <= (2 if len(target) > 6 else 1):
             findings.append(f"possible typosquat of '{target}' (edit_distance={dist})")
     return findings
 
@@ -231,18 +257,18 @@ def _detect_time_anomalies(rows: list) -> list:
     """
     Detect unusual time-based patterns:
     - Burst activity (many visits in short window)
-    - Unusual hours (2-5 AM local time)
+    - Unusual hours (2-5 AM, in the local time of the computer running this)
     - Time gaps followed by mass activity
     """
     findings = []
     timestamps = []
     for r in rows:
-        ts = r.get("visit_time_utc")
-        if ts:
-            try:
-                timestamps.append(datetime.fromisoformat(ts.replace("Z", "")))
-            except Exception:
-                pass
+        # Cookies, cache files and icons are written by the browser, not by a person
+        if r.get("artifact") != "history":
+            continue
+        when = utils.parse_utc(r.get("visit_time_utc"))
+        if when:
+            timestamps.append(when)
 
     if len(timestamps) < 10:
         return findings
@@ -262,13 +288,14 @@ def _detect_time_anomalies(rows: list) -> list:
             break  # One finding per type
 
     # Detect unusual hour activity (2-5 AM)
-    night_activity = [ts for ts in timestamps if 2 <= ts.hour <= 4]
+    night_activity = [ts for ts in timestamps if 2 <= ts.astimezone().hour <= 4]
     if len(night_activity) > 20:
         findings.append({
             "type": "night_activity",
             "severity": 40,
             "timestamp": night_activity[0].isoformat(),
-            "detail": f"{len(night_activity)} browsing events between 2-5 AM"
+            "detail": f"{len(night_activity)} visits between 2 and 5 AM local time "
+                      f"({night_activity[0].astimezone().tzname()}, the zone set on this computer)"
         })
 
     return findings
@@ -329,7 +356,7 @@ def scan_url(url: str) -> list:
     try:
         parsed = urlparse(url)
         domain = parsed.netloc.lower().split(":")[0]  # Strip port
-        if domain and domain not in WHITELIST_DOMAINS:
+        if domain and not _is_whitelisted(domain):
             # DGA detection
             is_dga, score, reason = _is_dga_domain(domain)
             if is_dga:
@@ -373,17 +400,26 @@ def scan_extension(manifest_data: dict) -> dict:
     flagged = []
     permissions = manifest_data.get("permissions", [])
     optional_perms = manifest_data.get("optional_permissions", [])
-    all_perms = permissions + optional_perms
+    # Manifest V3 moved site access into host_permissions
+    host_perms = (manifest_data.get("host_permissions") or []) + \
+                 (manifest_data.get("optional_host_permissions") or [])
+    all_perms = (permissions or []) + (optional_perms or [])
 
-    for perm in all_perms:
-        perm_str = str(perm) if not isinstance(perm, str) else perm
+    host_score = 0
+    for perm in all_perms + host_perms:
+        perm_str = perm if isinstance(perm, str) else str(perm)
         if perm_str in DANGEROUS_PERMISSIONS:
             weight = DANGEROUS_PERMISSIONS[perm_str]
             score += weight
             flagged.append(f"{perm_str}(+{weight})")
-        elif re.match(r"https?://", perm_str):
-            score += 30
-            flagged.append(f"host_perm:{perm_str[:50]}(+30)")
+        elif perm_str in ("<all_urls>", "*://*/*", "http://*/*", "https://*/*", "file:///*"):
+            score += 80
+            flagged.append(f"host_perm:{perm_str}(+80)")
+        elif re.match(r"https?://|\*://", perm_str):
+            # Many narrow hosts should not add up to CRITICAL on their own
+            host_score = min(host_score + 10, 40)
+            flagged.append(f"host_perm:{perm_str[:50]}")
+    score += host_score
 
     # Check for content scripts on all URLs
     content_scripts = manifest_data.get("content_scripts", [])
@@ -444,6 +480,9 @@ def analyze_all(rows: list) -> dict:
         "overall_risk_score": overall_risk,
         "overall_risk_level": _score_to_risk(overall_risk),
         "total_iocs": len(url_threats),
+        "critical_count": len(critical),
+        "high_count": len(high),
+        "medium_count": len(medium),
         "critical_findings": critical[:50],
         "high_findings": high[:50],
         "medium_findings": medium[:50],

@@ -5,7 +5,6 @@ Uses ThreadPoolExecutor for I/O-bound database reads across multiple
 browser profiles simultaneously. Typically 5-10x faster than sequential.
 """
 import concurrent.futures, time, collections
-from pathlib import Path
 from . import (history, bookmarks, cookies, downloads, searches, sessions,
                extensions, credentials, autofill, localstorage,
                anti_forensics, media_history, hsts, site_engagement,
@@ -155,6 +154,7 @@ def extract_all(browsers: dict, meta: dict,
         "artifact_counts": dict(artifact_counts),
         "browser_counts": dict(browser_counts),
         "errors": len(all_errors),
+        "issues": len(utils.get_issues()),
         "workers": max_workers,
     }
 

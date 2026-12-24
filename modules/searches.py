@@ -4,7 +4,7 @@ Frostveil Search Extraction — with URL resolution via JOIN.
 Resolves search terms to their actual result URLs by joining
 keyword_search_terms with the urls table.
 """
-import sqlite3, json
+import json
 from pathlib import Path
 from . import utils
 
@@ -21,7 +21,7 @@ def _extract_chromium_searches(browser, path, meta, rows):
     if not tmp:
         return
     try:
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
         # JOIN with urls table to resolve the actual search URL and timestamp
         cur.execute("""
@@ -48,17 +48,17 @@ def _extract_chromium_searches(browser, path, meta, rows):
         con.close()
         utils.log_line(f"Searches extracted from {path} ({len(rows)} terms)")
     except Exception as e:
-        utils.log_line(f"Error searches {browser}: {e}")
+        utils.record_issue("searches", path, e)
 
 def _extract_firefox_searches(path, meta, rows):
-    profs = path.glob("*.default*") if path.is_dir() else []
+    profs = utils.firefox_profiles(path)
     for prof in profs:
         fh = prof / "formhistory.sqlite"
         tmp = utils.safe_copy(fh)
         if not tmp:
             continue
         try:
-            con = sqlite3.connect(str(tmp))
+            con = utils.open_copy(tmp)
             cur = con.cursor()
             cur.execute("""
                 SELECT fieldname, value, timesUsed, firstUsed, lastUsed
@@ -85,7 +85,7 @@ def _extract_firefox_searches(path, meta, rows):
                 })
             con.close()
         except Exception as e:
-            utils.log_line(f"Error searches firefox {prof}: {e}")
+            utils.record_issue("searches", fh, e)
 
 def _identify_search_engine(url: str) -> str:
     """Identify which search engine was used from the URL."""

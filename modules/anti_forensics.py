@@ -9,9 +9,9 @@ Identifies:
 - Selective deletion patterns
 - Browser database vacuum indicators
 """
-import sqlite3, json, os, stat
+import json
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from . import utils
 
 def detect(browser, path: Path, meta):
@@ -35,16 +35,14 @@ def detect_timestamp_anomalies(all_rows: list, meta: dict) -> list:
         ts = r.get("visit_time_utc")
         if not ts:
             continue
-        try:
-            dt = datetime.fromisoformat(ts.replace("Z", ""))
+        dt = utils.parse_utc(ts)
+        if dt:
             timestamps.append((dt, r))
-        except Exception:
-            continue
 
     if not timestamps:
         return findings
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     timestamps.sort(key=lambda x: x[0])
 
     # Detect future timestamps
@@ -129,7 +127,7 @@ def _detect_chromium_clearing(browser, path, meta, rows):
         if not tmp:
             return
 
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # Check if urls table has very few entries relative to profile age
@@ -157,8 +155,8 @@ def _detect_chromium_clearing(browser, path, meta, rows):
         # Heuristic: very low count for an old profile suggests clearing
         if url_count < 50 and profile_created:
             try:
-                created_dt = datetime.fromisoformat(profile_created.replace("Z", ""))
-                age_days = (datetime.utcnow() - created_dt).days
+                created_dt = utils.parse_utc(profile_created)
+                age_days = (datetime.now(timezone.utc) - created_dt).days
                 if age_days > 30 and url_count < 50:
                     rows.append({
                         **meta, "browser": browser, "artifact": "anti_forensics",
@@ -203,7 +201,7 @@ def _detect_chromium_clearing(browser, path, meta, rows):
                 pass
 
     except Exception as e:
-        utils.log_line(f"Error anti-forensics chromium: {e}")
+        utils.record_issue("anti_forensics", path, e)
 
 def _detect_chromium_incognito_artifacts(browser, path, meta, rows):
     """Detect artifacts that may have leaked from incognito/private sessions."""
@@ -246,7 +244,7 @@ def _detect_db_vacuum(browser, path, meta, rows):
         tmp = utils.safe_copy(path)
         if not tmp:
             return
-        con = sqlite3.connect(str(tmp))
+        con = utils.open_copy(tmp)
         cur = con.cursor()
 
         # Check freelist count (0 after VACUUM)
@@ -276,7 +274,7 @@ def _detect_db_vacuum(browser, path, meta, rows):
                 })
             })
     except Exception as e:
-        utils.log_line(f"Error vacuum detection: {e}")
+        utils.record_issue("anti_forensics", path, e)
 
 # ---------------------------------------------------------------------------
 # Firefox anti-forensics
@@ -286,7 +284,7 @@ def _detect_firefox_clearing(path, meta, rows):
     """Detect signs of cleared Firefox browser data."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         # Check for sanitize.json (clear-on-shutdown settings)
         prefs_js = prof / "prefs.js"
         if prefs_js.exists():
@@ -313,7 +311,7 @@ def _detect_firefox_private(path, meta, rows):
     """Detect Firefox private browsing indicators."""
     if not path.is_dir():
         return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         # Check for always-private browsing mode
         prefs_js = prof / "prefs.js"
         if prefs_js.exists():

@@ -1,4 +1,4 @@
-import argparse, json, csv, sqlite3, gzip, sys, time
+import argparse, json, csv, sqlite3, gzip, os, sys, time
 from pathlib import Path
 from modules import (history, bookmarks, cookies, downloads, searches, sessions,
                      extensions, credentials, autofill, localstorage,
@@ -12,16 +12,25 @@ from modules import (history, bookmarks, cookies, downloads, searches, sessions,
                      export_formats, windows_artifacts, plugin_manager,
                      pdf_report)
 
-def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_browser=False):
+def _spreadsheet_safe(value):
+    """Stop a spreadsheet from running a cell as a formula."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_browser=False, spreadsheet_safe=False):
     """Write extracted rows to disk in chosen format(s)."""
     outputs = []
     if not rows:
         return outputs
 
-    def open_out(path):
+    def open_out(path, for_csv=False):
+        # Excel reads a UTF-8 CSV correctly only with a byte-order mark, and
+        # csv writes its own line ends, so the file is opened with newline="".
+        enc = "utf-8-sig" if for_csv else "utf-8"
         if compress:
-            return gzip.open(path, "wt", encoding="utf-8")
-        return open(path, "w", encoding="utf-8")
+            return gzip.open(path, "wt", encoding=enc, newline="" if for_csv else None)
+        return open(path, "w", encoding=enc, newline="" if for_csv else None)
 
     if split_artifacts or per_browser:
         groups = {}
@@ -36,6 +45,8 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
         groups = {"all": rows}
 
     for gname, grows in groups.items():
+        # Modules add different fields, so collect every column, not only the first row's
+        cols = list(dict.fromkeys(k for r in grows for k in r))
         outname = out
         stem, suf = Path(out).stem, Path(out).suffix
         if gname != "all":
@@ -43,11 +54,17 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
         outputs.append(Path(outname))
 
         if fmt == "csv":
-            with open_out(outname) as f:
-                w = csv.DictWriter(f, fieldnames=grows[0].keys())
+            with open_out(outname, for_csv=True) as f:
+                w = csv.DictWriter(f, fieldnames=cols, restval="")
                 w.writeheader()
-                for r in grows:
-                    w.writerow(r)
+                w.writerows(grows)
+            if spreadsheet_safe:
+                safe_name = str(Path(outname).with_suffix(".spreadsheet.csv"))
+                with open_out(safe_name, for_csv=True) as f:
+                    w = csv.DictWriter(f, fieldnames=cols, restval="")
+                    w.writeheader()
+                    w.writerows({k: _spreadsheet_safe(v) for k, v in r.items()} for r in grows)
+                outputs.append(Path(safe_name))
         elif fmt == "json":
             with open_out(outname) as f:
                 json.dump(grows, f, indent=2, ensure_ascii=False)
@@ -57,7 +74,6 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
         elif fmt == "sqlite":
             conn = sqlite3.connect(outname)
-            cols = list(grows[0].keys())
             safe_cols = [c.replace('"', '""') for c in cols]
             col_defs = ", ".join(f'"{c}" TEXT' for c in safe_cols)
             conn.execute(f"CREATE TABLE IF NOT EXISTS data ({col_defs})")
@@ -74,7 +90,7 @@ BANNER = r"""
  _______ ______  _____  _______ _______ _    _ _______ _____
  |______ |_____/ |     | |______    |     \  /  |______   |   |
  |       |    \_ |_____| ______|    |      \/   |______ __|__ |_____
-                v2.1.0 — Penetration Testing Edition
+                Penetration Testing Edition
 """
 
 def main():
@@ -92,6 +108,10 @@ def main():
     out_g.add_argument("--per-browser", action="store_true", help="Split outputs per browser")
     out_g.add_argument("--split-artifacts", action="store_true", help="Split per artifact type")
     out_g.add_argument("--compress", action="store_true", help="Gzip compress outputs")
+    out_g.add_argument("--sign-key", metavar="FILE",
+                       help="A file holding a secret key, for a real keyed signature a third party cannot forge")
+    out_g.add_argument("--spreadsheet-safe", action="store_true",
+                       help="Also write a CSV that spreadsheets cannot run as formulas")
 
     # Features
     feat_g = ap.add_argument_group("Features")
@@ -109,8 +129,8 @@ def main():
     feat_g.add_argument("--localstorage", action="store_true", help="Extract LocalStorage/IndexedDB")
     feat_g.add_argument("--network", action="store_true", help="WiFi profiles, DNS cache, ARP table")
     feat_g.add_argument("--anti-forensics", action="store_true", help="Detect data clearing/tampering")
-    feat_g.add_argument("--recover", action="store_true", help="Recover deleted records (WAL/freelist)")
-    feat_g.add_argument("--favicons", action="store_true", help="Favicon forensics (ghost visits)")
+    feat_g.add_argument("--recover", action="store_true", help="Carve URL records from WAL/journal/freelist (may include live data)")
+    feat_g.add_argument("--favicons", action="store_true", help="Favicon forensics (icons without a history entry)")
     feat_g.add_argument("--cache", action="store_true", help="Cache forensics (cached pages/images)")
     feat_g.add_argument("--deep", action="store_true", help="Deep extraction (top sites, shortcuts, predictions)")
     feat_g.add_argument("--prefs", action="store_true", help="Mine browser preferences/settings")
@@ -195,7 +215,7 @@ def main():
 
     start_time = time.perf_counter()
     meta = utils.get_metadata()
-    utils.log_line(f"=== Frostveil v2.1 started ===")
+    utils.log_line(f"=== Frostveil v{utils.VERSION} started ===")
 
     # Offline DPAPI: if user provided Windows password, set it globally
     # so the crypto module can use it for credential decryption
@@ -269,7 +289,7 @@ def main():
 
     # Deleted record recovery
     if args.recover:
-        if not quiet: print("[*] Recovering deleted records (WAL/freelist/unallocated)...")
+        if not quiet: print("[*] Carving URL records from WAL/journal/freelist (may include live data)...")
         for b, paths in browsers.items():
             bt = engine.resolve_browser_type(b)
             for p in paths:
@@ -277,13 +297,13 @@ def main():
                     recovered = wal_forensics.recover_deleted(bt, p, meta)
                     all_rows.extend(recovered)
                     if recovered and not quiet:
-                        print(f"    {b}: {len(recovered)} deleted records recovered")
+                        print(f"    {b}: {len(recovered)} carved records (may include live data, confirm against the live tables)")
                 except Exception as e:
                     errors.append(f"ERROR recovery {b}: {e}")
 
     # Favicon forensics
     if args.favicons:
-        if not quiet: print("[*] Extracting favicons (ghost visit detection)...")
+        if not quiet: print("[*] Extracting favicons and comparing them with history...")
         fav_rows = []
         for b, paths in browsers.items():
             bt = engine.resolve_browser_type(b)
@@ -297,7 +317,7 @@ def main():
         ghost = favicon_forensics.cross_reference_with_history(fav_rows, all_rows)
         all_rows.extend(ghost)
         if ghost and not quiet:
-            print(f"    [!] {len(ghost)} ghost visits detected (favicon exists, history cleared)")
+            print(f"    {len(ghost)} pages have an icon but no history entry (history may have expired or been cleared)")
 
     # Cache forensics
     if args.cache:
@@ -443,12 +463,17 @@ def main():
         except Exception as e:
             errors.append(f"ERROR plugins: {e}")
 
+    changed = utils.clean_text(all_rows)
+    if changed:
+        utils.log_line(f"{changed} text value(s) held broken characters, now shown as codes")
+
     # =====================================================================
     # PHASE 3: Output
     # =====================================================================
     if not quiet: print(f"\n[*] Writing {len(all_rows):,} artifacts to {args.out}")
     outputs = write_outputs(all_rows, args.format, args.out, compress=args.compress,
-                            split_artifacts=args.split_artifacts, per_browser=args.per_browser)
+                            split_artifacts=args.split_artifacts, per_browser=args.per_browser,
+                            spreadsheet_safe=args.spreadsheet_safe)
     outputs.extend(plugin_outputs)
 
     if args.timeline:
@@ -463,10 +488,20 @@ def main():
     # =====================================================================
     # PHASE 4: Analysis
     # =====================================================================
+    def attempt(name, scan, *data):
+        """One failing scan must not lose the case. Record it and carry on."""
+        try:
+            return scan(*data)
+        except Exception as e:
+            errors.append(f"ERROR {name}: {e}")
+            utils.log_line(f"ERROR {name}: {e}")
+            return None
+
     ioc_data = None
     if args.ioc_scan:
         if not quiet: print("[*] IOC/threat intelligence scan...")
-        ioc_data = ioc_engine.analyze_all(all_rows)
+        ioc_data = attempt("threat scan", ioc_engine.analyze_all, all_rows)
+    if ioc_data is not None:
         ioc_path = Path("ioc_report.json")
         with open(ioc_path, "w", encoding="utf-8") as f:
             json.dump(ioc_data, f, indent=2, ensure_ascii=False)
@@ -479,7 +514,11 @@ def main():
     analysis_data = None
     if args.analyze:
         if not quiet: print("[*] Forensic analysis engine...")
-        analysis_data = analyzer.full_analysis(all_rows)
+        visits = [v for b, paths in browsers.items() for p in paths
+                  for v in history.extract_visits(engine.resolve_browser_type(b), p)]
+        collected = {name for name in ("credentials", "autofill", "localstorage") if getattr(args, name)}
+        analysis_data = attempt("analysis", analyzer.full_analysis, all_rows, visits, collected)
+    if analysis_data is not None:
         with open("analysis_report.json", "w", encoding="utf-8") as f:
             json.dump(analysis_data, f, indent=2, ensure_ascii=False, default=str)
         outputs.append(Path("analysis_report.json"))
@@ -491,13 +530,14 @@ def main():
             if si.get("total_sessions"): print(f"    Sessions: {si['total_sessions']:,}")
             if di.get("unique_domains"): print(f"    Domains: {di['unique_domains']:,}")
             if ci.get("total_credentials"): print(f"    Credentials: {ci['total_credentials']}")
-            if ci.get("reuse_risk"): print(f"    [!] Password reuse across {len(ci.get('reused_usernames',{}))} accounts")
-            if pi.get("overall_exposure_score"): print(f"    Privacy exposure: {pi['overall_exposure_score']}/100")
+            if ci.get("shared_usernames"): print(f"    Usernames used on several sites: {len(ci['shared_usernames'])}")
+            if pi.get("overall_exposure_score"): print(f"    Privacy exposure: {pi['overall_exposure_score']}/100 (highest category)")
 
     pwd_audit = None
     if args.password_audit:
         if not quiet: print("[*] Password audit...")
-        pwd_audit = password_audit.analyze_all(all_rows)
+        pwd_audit = attempt("password audit", password_audit.analyze_all, all_rows)
+    if pwd_audit is not None:
         with open("password_audit.json", "w", encoding="utf-8") as f:
             json.dump(pwd_audit, f, indent=2, ensure_ascii=False, default=str)
         outputs.append(Path("password_audit.json"))
@@ -576,15 +616,13 @@ def main():
             outputs.append(Path("compromised_creds.json"))
 
     # =====================================================================
-    # PHASE 5: Reports & signing
+    # PHASE 5: Reports and exports, then one signed manifest over all of them
     # =====================================================================
+    # A first manifest, so the reports can show the data-file hashes
     manifest = utils.build_manifest(meta, outputs, all_rows, errors)
-    with open("manifest.json", "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    utils.sign_manifest("manifest.json")
 
     if args.report:
-        report.generate(manifest, ioc_data, analysis_data)
+        outputs.append(Path(report.generate(manifest, ioc_data, analysis_data)))
         if not quiet: print("[*] Markdown report: report.md")
 
     if args.html_report:
@@ -603,7 +641,7 @@ def main():
     # Forensic export formats
     if args.stix:
         try:
-            sp = export_formats.export_stix(all_rows)
+            sp = export_formats.export_stix(all_rows, ioc_data=ioc_data)
             outputs.append(Path(sp))
             if not quiet: print(f"[*] STIX 2.1 bundle: {sp}")
         except Exception as e:
@@ -634,6 +672,20 @@ def main():
             errors.append(f"ERROR elasticsearch export: {e}")
 
     # OPSEC
+    # Now write and sign the final manifest, after every report and export exists
+    manifest = utils.build_manifest(meta, outputs, all_rows, errors)
+    with open("manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    sign_key = None
+    if getattr(args, "sign_key", None):
+        try:
+            sign_key = Path(args.sign_key).read_bytes().strip()
+        except OSError as e:
+            errors.append(f"ERROR sign-key: {e}")
+    elif os.environ.get("FROSTVEIL_SIGNING_KEY"):
+        sign_key = os.environ["FROSTVEIL_SIGNING_KEY"].encode()
+    utils.sign_manifest("manifest.json", key=sign_key)
+
     if args.encrypt:
         if not quiet: print("[*] Encrypting outputs...")
         all_files = [str(f) for f in outputs] + ["manifest.json", "manifest.json.sig"]
@@ -661,6 +713,10 @@ def main():
         ac = collections.Counter(r["artifact"] for r in all_rows)
 
         print(f"\n{'='*60}")
+        print("  Note: some browser-file readers still have known faults")
+        print("  (Firefox bookmarks/downloads, sessions, cache, deleted records).")
+        print("  Treat their output as a lead, not as fact. See the README Status section.")
+        print(f"{'='*60}")
         print(f"  FROSTVEIL EXTRACTION COMPLETE")
         print(f"{'='*60}")
         print(f"  Time:       {elapsed:.2f}s ({len(all_rows)/max(elapsed,.001):,.0f} artifacts/sec)")
@@ -699,6 +755,13 @@ def main():
             print(f"  Compromised:{comp_creds_data['total_compromised']} credentials flagged")
         if args.encrypt:
             print(f"  Bundle:     frostveil.enc (AES-256-GCM)")
+        issues = utils.get_issues()
+        if issues:
+            print(f"\n  [!] Results are incomplete. Could not fully read {len(issues)} source(s):")
+            for i in issues[:10]:
+                print(f"      - {i['status']}: {i['extractor']}: {i['source']}")
+            if len(issues) > 10:
+                print(f"      ... and {len(issues)-10} more (see manifest.json)")
         if errors:
             print(f"\n  [!] Errors: {len(errors)}")
             for e in errors[:5]:
@@ -709,13 +772,16 @@ def main():
 
     # Dashboard
     if args.dashboard:
-        if not quiet: print(f"[*] Dashboard: http://127.0.0.1:{args.dashboard_port}")
-        from server import load_data, FrostveilHandler
-        from http.server import HTTPServer
+        from server import load_data, create_server
         import webbrowser, threading
         load_data(args.out if args.format == "json" else None)
-        srv = HTTPServer(("127.0.0.1", args.dashboard_port), FrostveilHandler)
-        threading.Timer(0.5, lambda: webbrowser.open(f"http://127.0.0.1:{args.dashboard_port}")).start()
+        try:
+            srv, url = create_server("127.0.0.1", args.dashboard_port)
+        except OSError as e:
+            print(f"[!] Could not start the dashboard on port {args.dashboard_port}: {e}")
+            sys.exit(1)
+        print(f"[*] Dashboard: {url}")
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

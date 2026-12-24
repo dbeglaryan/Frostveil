@@ -14,6 +14,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.8", "3.10", "3.12", "3.13"]
+        exclude:
+          # ubuntu-latest (Ubuntu 26.04) no longer ships Python 3.8 (EOL); test 3.8 on 22.04 instead.
+          - os: ubuntu-latest
+            python-version: "3.8"
+        include:
+          - os: ubuntu-22.04
+            python-version: "3.8"
 
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +57,22 @@ jobs:
           python -m py_compile main.py
           python -m py_compile server.py
           for f in modules/*.py; do python -m py_compile "$f"; done
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel
+        run: pip install build && python -m build --wheel
+      - name: Install it into a clean folder and check the dashboard ships
+        run: |
+          python -m pip install --no-deps --target /tmp/inst dist/*.whl
+          test -f /tmp/inst/ui/index.html
+          test -f /tmp/inst/ui/app.js
+          cd /tmp/inst && python -c "import server; assert (server.UI_DIR / 'index.html').exists()"
 
   docker:
     runs-on: ubuntu-latest

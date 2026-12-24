@@ -12,7 +12,6 @@ For authorized penetration testing and forensic investigations only.
 """
 import json, re
 from collections import defaultdict
-from . import utils
 
 # ---------------------------------------------------------------------------
 # Service detection rules: cookie names, domains, and patterns

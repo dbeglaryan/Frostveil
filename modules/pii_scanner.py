@@ -21,7 +21,6 @@ For authorized penetration testing and forensic investigations only.
 """
 import re, json, hashlib
 from collections import defaultdict
-from . import utils
 
 # ---------------------------------------------------------------------------
 # Pattern definitions with severity and confidence scoring
