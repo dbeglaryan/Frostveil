@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+# Later versions stop reading the form of "license" below, and Python 3.8 has no version that reads the new form
+requires = ["setuptools>=68.0,<85", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -48,6 +49,7 @@ frostveil-dashboard = "server:main"
 [tool.setuptools]
 packages = ["modules", "plugins", "ui"]
 py-modules = ["main", "server"]
+include-package-data = false  # only what is listed below, not all of MANIFEST.in
 
 [tool.setuptools.package-data]
 ui = ["*.html", "*.css", "*.js", "*.svg", "*.ico", "*.txt",
