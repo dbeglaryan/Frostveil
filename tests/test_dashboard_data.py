@@ -200,6 +200,13 @@ def test_one_site_is_found_when_other_records_have_no_address():
     assert len(handler._domain_detail("alpha.example")) == 1
 
 
+def test_the_start_does_not_wait_for_the_name_of_the_computer(monkeypatch):
+    """That lookup can take half a minute on a Mac."""
+    monkeypatch.setattr("socket.getfqdn", lambda *a: pytest.fail("the name of the computer was looked up"))
+    with server.DashboardServer(("127.0.0.1", 0), server.FrostveilHandler) as started:
+        assert started.server_port == started.server_address[1]
+
+
 def test_the_link_appears_at_once_when_the_output_is_not_a_window(folder):
     """As in Docker without -t: the link is the only way in, so it must not wait in a buffer."""
     data = folder / "\u0434\u0435\u043b\u043e.json"  # a name the old Windows character set does not have

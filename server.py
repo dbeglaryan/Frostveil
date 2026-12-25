@@ -10,7 +10,7 @@ Usage:
     python server.py --port 9090             # custom port
     python server.py --bind 0.0.0.0          # allow LAN access (careful)
 """
-import argparse, csv, gzip, hashlib, hmac, io, json, os, secrets, sys, webbrowser, threading
+import argparse, csv, gzip, hashlib, hmac, io, json, os, secrets, socketserver, sys, webbrowser, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -59,6 +59,11 @@ class DashboardServer(ThreadingHTTPServer):
 
     token = None
     allowed_hosts = None  # None means any, used when listening on every network address
+
+    def server_bind(self):
+        # The one of HTTPServer also looks up the full name of the computer, which can take half a minute on a Mac
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class FrostveilHandler(BaseHTTPRequestHandler):

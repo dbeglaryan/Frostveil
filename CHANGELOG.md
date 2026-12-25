@@ -35,6 +35,7 @@ The first published release.
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run
+- The dashboard no longer waits for a lookup of the computer's name, which could take half a minute on a Mac
 - Page titles and links from visited sites can no longer run code in the dashboard
 - Dashboard search works from every view, and its paging works
 - The Recovered, Cache and Favicons views show the records the extractors write
