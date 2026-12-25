@@ -69,15 +69,16 @@ def test_other_host_names_are_refused(dashboard):
 
 def test_page_loads_with_protective_headers(dashboard):
     srv, _ = dashboard
-    for path in ("/", "/app.js", "/style.css"):
+    for path in ("/", "/app.js", "/style.css", "/favicon.svg", "/favicon.ico", "/frost/frost.css", "/frost/frost-tokens.css",
+                 "/frost/fonts/figtree-400.woff2", "/frost/marks/veil-24.png"):
         reply, body = ask(srv, path)
         assert reply.status == 200 and body
         policy = reply.getheader("Content-Security-Policy")
-        assert "default-src 'none'" in policy and "script-src 'self';" in policy
+        assert "unsafe-inline" not in policy and "default-src 'none'" in policy and "script-src 'self';" in policy
         assert reply.getheader("X-Content-Type-Options") == "nosniff"
 
 
-@pytest.mark.parametrize("path", ["/../server.py", "/%2e%2e/server.py", "/..\\server.py", "/README.md", "//host/share/x"])
+@pytest.mark.parametrize("path", ["/../server.py", "/%2e%2e/server.py", "/..\\server.py", "/README.md", "/frost/../../server.py", "/frost/build.mjs", "//host/share/x"])
 def test_only_the_dashboard_files_are_served(dashboard, path):
     reply, body = ask(dashboard[0], path)
     assert reply.status == 404 and b"FrostveilHandler" not in body

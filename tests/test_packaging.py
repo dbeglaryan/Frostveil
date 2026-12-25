@@ -31,7 +31,7 @@ def test_gitignore_covers_every_output_format_and_keeps_fixtures():
 @pytest.mark.slow
 def test_built_wheel_contains_the_dashboard(tmp_path):
     # Only the dedicated "package" CI job installs build; skip here when it is absent.
-    pytest.importorskip("build")
+    pytest.importorskip("build.__main__")  # a leftover build/ folder is not the build tool
     out = tmp_path / "dist"
     done = subprocess.run([sys.executable, "-m", "build", "--wheel", "--no-isolation", "--outdir", str(out)],
                           cwd=ROOT, capture_output=True, text=True)
@@ -43,3 +43,8 @@ def test_built_wheel_contains_the_dashboard(tmp_path):
     assert any(n.endswith("ui/index.html") for n in names), "index.html missing from the wheel"
     assert any(n.endswith("ui/app.js") for n in names), "app.js missing from the wheel"
     assert any(n.endswith("ui/style.css") for n in names), "style.css missing from the wheel"
+    import server
+    for name, _ in server.UI_FILES.values():
+        assert "ui/" + name in names, name + " missing from the wheel"
+    for licence in ("ui/LUCIDE-LICENSE.txt", "ui/frost/fonts/OFL-Figtree.txt", "ui/frost/fonts/OFL-GeistMono.txt"):
+        assert licence in names, licence + " missing from the wheel"
