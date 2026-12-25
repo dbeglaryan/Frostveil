@@ -170,12 +170,41 @@ def test_version_is_one_constant():
         assert "v2.0 " not in Path(path).read_text(encoding="utf-8")
 
 
-def test_html_report_prints_on_white(tmp_path):
-    # The @media print block must come after the base body rule, or the dark
-    # background wins when the page is printed.
-    out = html_report.generate(manifest_for(rows_with_everything()), None, None, None,
+def test_html_report_is_one_file_in_the_shared_look(tmp_path):
+    # Fonts, logo and styles are inside, so it opens anywhere and prints in the light colours
+    out = html_report.generate(manifest_for(rows_with_everything()), None, None, None, output_path=str(tmp_path / "r.html"))
+    text = Path(out).read_text(encoding="utf-8")
+    assert 'data-app="veil"' in text and "@media print" in text and "data:font/woff2;base64," in text
+    assert 'url("fonts/' not in text and 'url("marks/' not in text and not re.search(r"(src|href)=|https?://(?![a-z|]+\.example)", text)
+    assert "default-src 'none'" in text
+
+
+def test_html_report_says_what_was_not_checked(tmp_path):
+    out = html_report.generate(manifest_for([], collection_issues=[{"status": "locked", "source": "C:/p/Cookies"}]), None, None, None,
                                output_path=str(tmp_path / "r.html"))
-    css = Path(out).read_text(encoding="utf-8")
-    assert "@media print" in css and "background:#fff" in css
-    # print rules come after the dark body rule
-    assert css.index("@media print") > css.index("background:#0a0e14")
+    text = Path(out).read_text(encoding="utf-8")
+    assert "The threat scan was not run." in text and "Not checked" in text
+    assert "Results are incomplete" in text and "C:/p/Cookies" in text
+
+
+def test_html_report_escapes_every_value(tmp_path):
+    bad = '"><img src=x onerror=alert(1)>'
+    finding = {"type": bad, "severity": bad, "url": bad, "detail": bad}
+    ioc = {"overall_risk_score": bad, "overall_risk_level": bad, "urls_scanned": bad, "critical_count": 131, "critical_findings": [finding],
+           "high_findings": [finding], "medium_findings": [finding], "time_anomalies": [finding], "exfiltration_indicators": [finding]}
+    analysis = {"privacy_exposure": {"category_scores": {bad: 5}, "not_collected": [bad]},
+                "domain_intel": {"unique_domains": 1, "top_50_domains": [{"domain": bad, "visits": bad, "active_days": bad}]},
+                "download_analysis": {"high_risk_count": 1, "risky_downloads": [{"file": bad, "source": bad, "extension": bad, "risk_score": 90}]}}
+    audit = {"total_analyzed": 1, "average_score": bad, "strength_distribution": {bad: bad},
+             "weakest_passwords": [{"url": bad, "username": bad, "score": bad, "issues": [bad]}]}
+    case = manifest_for([], metadata=dict.fromkeys(("hostname", "username", "os", "acquired_utc"), bad), counts={bad: 1},
+                        outputs={bad: bad}, errors=[bad], collection_issues=[{"status": bad, "source": bad}])
+    text = Path(html_report.generate(case, ioc, analysis, audit, output_path=str(tmp_path / "r.html"))).read_text(encoding="utf-8")
+    assert "<img" not in text and "1 of 131" in text
+
+
+def test_reports_end_with_the_real_version(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert utils.VERSION in Path(report.generate(manifest_for([]))).read_text(encoding="utf-8").splitlines()[-1]
+    for name in ("report.md",):
+        assert "{VERSION}" not in Path(name).read_text(encoding="utf-8")
