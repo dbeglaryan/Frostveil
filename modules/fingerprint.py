@@ -1,5 +1,5 @@
 """
-Frostveil Browser Fingerprint Reconstructor — rebuild the target's unique
+FrostVeil Browser Fingerprint Reconstructor — rebuild the target's unique
 browser fingerprint from extracted preferences, extensions, and system data.
 
 Reconstructs:

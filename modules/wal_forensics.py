@@ -1,5 +1,5 @@
 """
-Frostveil WAL carving — pull URL strings out of SQLite WAL and journal files.
+FrostVeil WAL carving — pull URL strings out of SQLite WAL and journal files.
 
 A WAL or rollback journal holds pages that may contain current, superseded or
 deleted records. This module carves URL-like strings from those pages. A carved
@@ -19,7 +19,7 @@ WAL_MAGIC_LE = 0x377f0683  # Little-endian WAL
 def recover_deleted(browser, path: Path, meta) -> list:
     """
     Recover deleted records from WAL and journal files.
-    Returns rows in standard Frostveil artifact format.
+    Returns rows in standard FrostVeil artifact format.
     """
     rows = []
     if browser in ("chrome", "edge"):

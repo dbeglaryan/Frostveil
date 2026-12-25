@@ -1,5 +1,5 @@
 """
-Frostveil OPSEC Module — Operational security for authorized penetration testing.
+FrostVeil OPSEC Module — Operational security for authorized penetration testing.
 
 Implements:
 - In-memory artifact processing (no temp files touch disk)
@@ -7,7 +7,7 @@ Implements:
 - Trace cleanup (remove all temp files, logs, evidence of execution)
 - Process name masking (appear as benign process)
 - Output encryption (AES-256-GCM encrypted output bundles)
-- Self-destruct capability (remove all Frostveil artifacts after exfil)
+- Self-destruct capability (remove all FrostVeil artifacts after exfil)
 """
 import os, sys, shutil, tempfile, hashlib, json
 from pathlib import Path
@@ -106,25 +106,17 @@ def read_file_inmemory(file_path: Path) -> bytes:
 
 def cleanup_all_traces(keep_output=True, output_files=None):
     """
-    Remove all evidence of Frostveil execution.
-    - Temp files with our prefix
+    Remove all evidence of FrostVeil execution.
     - Log files
     - Manifest and signature files
     - __pycache__ directories
     """
     cleaned = []
 
-    # 1. Temp files
-    tmp_dir = Path(tempfile.gettempdir())
-    for pattern in ["fv_*", "artifact_*", "copy_*"]:
-        for f in tmp_dir.glob(pattern):
-            try:
-                f.unlink()
-                cleaned.append(f"temp:{f.name}")
-            except Exception:
-                pass
+    # utils.cleanup_temp() removes this run's temporary copies. Nothing else in the
+    # temporary folder is touched, because it belongs to other programs.
 
-    # 2. Log files
+    # 1. Log files
     for log in ["frostveil.log", "history_export.log"]:
         p = Path(log)
         if p.exists():
@@ -137,7 +129,7 @@ def cleanup_all_traces(keep_output=True, output_files=None):
             except Exception:
                 pass
 
-    # 3. Intermediate files (keep outputs if requested)
+    # 2. Intermediate files (keep outputs if requested)
     intermediates = ["manifest.json", "manifest.json.sig"]
     if not keep_output:
         intermediates.extend(["ioc_report.json", "analysis_report.json",
@@ -156,7 +148,7 @@ def cleanup_all_traces(keep_output=True, output_files=None):
             except Exception:
                 pass
 
-    # 4. __pycache__ cleanup
+    # 3. __pycache__ cleanup
     base = Path(__file__).parent
     for cache_dir in base.rglob("__pycache__"):
         try:

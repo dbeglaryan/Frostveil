@@ -1,5 +1,5 @@
 """
-Frostveil PDF Report Generator — pure-Python forensic report using raw PDF 1.4.
+FrostVeil PDF Report Generator — pure-Python forensic report using raw PDF 1.4.
 
 No external dependencies. Generates a valid PDF file using direct object construction
 with built-in Helvetica font. Suitable for forensic documentation and court presentation.
@@ -381,7 +381,7 @@ def generate(manifest, ioc_data=None, analysis_data=None, pwd_audit=None,
     pdf.add_title("FROSTVEIL FORENSIC REPORT")
     pdf.add_spacer(20)
     pdf.add_text(f"Generated: {now_str}")
-    pdf.add_text(f"Frostveil v{VERSION} - Browser Forensics & Penetration Testing Toolkit")
+    pdf.add_text(f"FrostVeil v{VERSION} - Browser Forensics & Penetration Testing Toolkit")
     pdf.add_spacer(30)
     pdf.add_key_value("Hostname", meta.get("hostname", "N/A"))
     pdf.add_key_value("Username", meta.get("username", "N/A"))
@@ -576,7 +576,7 @@ def generate(manifest, ioc_data=None, analysis_data=None, pwd_audit=None,
     # ------------------------------------------------------------------
     pdf.add_heading("Disclaimer")
     pdf.add_text(
-        f"This report was generated automatically by Frostveil v{VERSION}. All data "
+        f"This report was generated automatically by FrostVeil v{VERSION}. All data "
         "was collected from browser artifacts on the target system. The findings "
         "herein are based on automated analysis and should be reviewed by a "
         "qualified forensic examiner before being used as evidence. Chain-of-custody "

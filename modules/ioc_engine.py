@@ -1,5 +1,5 @@
 """
-Frostveil IOC Engine — Indicators of Compromise detection, threat scoring,
+FrostVeil IOC Engine — Indicators of Compromise detection, threat scoring,
 and anomaly detection for browser forensics.
 
 Implements:

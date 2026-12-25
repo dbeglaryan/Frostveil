@@ -1,13 +1,13 @@
 # FrostVeil usage guide
 
 ## Overview
-FrostVeil is a forensic-ready browser artifact extractor that works across Chrome, Edge, and Firefox.
+FrostVeil is a forensic-ready browser artifact extractor that works with Chromium-based browsers and Firefox.
 It collects history, cookies, bookmarks, downloads, searches, sessions, and extensions in a safe and portable way.
 
 ---
 
 ## Installation
-No dependencies required.
+The [README](../README.md#quick-start) shows how to install the release. To run the source:
 
 ```bash
 git clone https://github.com/dbeglaryan/Frostveil.git
@@ -58,34 +58,25 @@ python main.py --split-artifacts --out artifacts.csv
 
 ### Full Forensic Export
 ```bash
-python main.py --format sqlite --report --timeline --compress
+python main.py --full --format sqlite --out case.sqlite
 ```
 
 ---
 
 ## Outputs
 
-- **CSV / JSON / JSONL / SQLite** → All artifacts in chosen format
-- **timeline.json** → Unified timeline by timestamp
-- **report.md** → Human-readable summary
-- **manifest.json / manifest.json.sig** → Forensic integrity verification
-- **frostveil.log** → Full acquisition log
+- **CSV / JSON / JSONL / SQLite**: All artifacts in chosen format
+- **timeline.json**: Unified timeline by timestamp
+- **report.md**: Human-readable summary
+- **manifest.json / manifest.json.sig**: Forensic integrity verification
+- **frostveil.log**: Full acquisition log
 
 ---
 
 ## Troubleshooting
-- **Access Denied** → Run as Administrator or sudo.
-- **Encrypted cookies** → Chromium cookies marked `<encrypted>` require system APIs for decryption.
-- **Empty results** → Ensure browser was installed and profile exists.
-
----
-
-## Packaging (Optional)
-Make a single-file executable:
-```bash
-pip install pyinstaller
-pyinstaller --onefile --add-data "ui:ui" main.py
-```
+- **Access Denied**: Run as Administrator or sudo.
+- **Encrypted cookies**: Chromium cookies marked `<encrypted>` require system APIs for decryption.
+- **Empty results**: Ensure browser was installed and profile exists.
 
 ---
 
@@ -98,10 +89,9 @@ pyinstaller --onefile --add-data "ui:ui" main.py
 
 ## Supported Platforms
 - Windows 10/11
-- Linux (tested Ubuntu/Debian)
-- macOS (partial, Safari support TBD)
+- Linux and macOS: written for, not yet tested
 
 ---
 
 ## License
-MIT License – see [LICENSE](../LICENSE).
+MIT License, see [LICENSE](../LICENSE).

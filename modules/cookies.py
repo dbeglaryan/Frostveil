@@ -1,5 +1,5 @@
 """
-Frostveil Cookie Extraction — with Chromium AES-GCM decryption.
+FrostVeil Cookie Extraction — with Chromium AES-GCM decryption.
 
 Decrypts encrypted_value blobs using the master key from Local State.
 Falls back to plaintext for Firefox and pre-v80 Chromium.

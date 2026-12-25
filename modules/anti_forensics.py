@@ -1,5 +1,5 @@
 """
-Frostveil Anti-Forensics Detector — detect evidence of history clearing,
+FrostVeil Anti-Forensics Detector — detect evidence of history clearing,
 private browsing artifacts, timestamp manipulation, and data wiping.
 
 Identifies:

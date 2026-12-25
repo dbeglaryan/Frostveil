@@ -1,5 +1,5 @@
 """
-Frostveil Autofill Extraction — extract saved form data, addresses, credit cards.
+FrostVeil Autofill Extraction — extract saved form data, addresses, credit cards.
 
 Extracts from Chromium 'Web Data' and Firefox formhistory.
 """

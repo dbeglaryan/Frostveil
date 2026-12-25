@@ -1,5 +1,5 @@
 """
-Frostveil Visited Links — decode Chromium's Visited Links bloom filter.
+FrostVeil Visited Links — decode Chromium's Visited Links bloom filter.
 
 Chromium stores a bloom filter of visited URLs in the "Visited Links" file.
 This persists even after history is cleared and can be used to TEST whether

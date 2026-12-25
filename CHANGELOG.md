@@ -1,11 +1,15 @@
 # Changelog
 
-All notable changes to Frostveil are documented in this file.
+All notable changes to FrostVeil are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [2.2.0] - 2026-12-25
+
+The first published release.
 
 ### Fixed
 - Records from different browser profiles no longer get mixed or lost when profiles are read in parallel
@@ -61,7 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reports say how many findings exist when a list is shortened
 - CSV output is readable in Excel, and `--spreadsheet-safe` writes a copy that spreadsheets cannot run as a formula
 - Every file carries one version number
-
 - The dashboard never shows the reports of another run beside your records. Reports count only when the manifest names both files
 - `--dashboard` shows the run that just finished, with every output format and file name
 - The dashboard opens CSV, JSON and JSON Lines, also compressed, and says in one line why a file cannot be shown
@@ -69,6 +72,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Carved records, bookmarks and every other kind of record have a page
 - Long tables have a page number, first and last, and "Go to" a day. The focus stays on the button and the page starts at the top
 - The HTML and Markdown reports end with the real version number
+- The details of a threat finding show its reason, severity and time
+- The dashboard link appears at once when the output goes to a file or a container, and a name the terminal cannot show no longer stops the program
+- `--cleanup` no longer deletes files of other programs from the temporary folder
+- The Docker image writes to `/output` and can create its log file there. The example mounts a home folder, the only place the program looks
+- The source archive holds the tests, the documentation and the checks of the shared look
 
 ### Security
 - The dashboard opens only with a link that is new each time it starts. Other websites, other users and other host names are refused

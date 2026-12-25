@@ -1,5 +1,5 @@
 """
-Frostveil Password Auditor — entropy analysis, strength scoring,
+FrostVeil Password Auditor — entropy analysis, strength scoring,
 pattern detection, and breach correlation for extracted credentials.
 
 Implements:

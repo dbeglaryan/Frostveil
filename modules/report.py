@@ -1,5 +1,5 @@
 """
-Frostveil Report Generator — comprehensive forensic Markdown report
+FrostVeil Report Generator — comprehensive forensic Markdown report
 with threat analysis, risk scoring, and executive summary.
 """
 from pathlib import Path

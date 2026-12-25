@@ -357,8 +357,9 @@ def main():
     if problem:
         print(f"\n[!] {problem}")
         print("    Collect records first, then open them:")
-        print("    python main.py --full --format json --out evidence.json")
-        print("    python server.py --data evidence.json")
+        source = Path(sys.argv[0]).suffix == ".py"  # or installed, with commands of its own
+        print(f"    {'python main.py' if source else 'frostveil'} --full --format json --out evidence.json")
+        print(f"    {'python server.py' if source else 'frostveil-dashboard'} --data evidence.json")
         sys.exit(1)
 
     try:

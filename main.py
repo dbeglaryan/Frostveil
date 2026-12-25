@@ -210,7 +210,7 @@ def main():
 
     start_time = time.perf_counter()
     meta = utils.get_metadata()
-    utils.log_line(f"=== Frostveil v{utils.VERSION} started ===")
+    utils.log_line(f"=== FrostVeil v{utils.VERSION} started ===")
 
     # Offline DPAPI: if user provided Windows password, set it globally
     # so the crypto module can use it for credential decryption

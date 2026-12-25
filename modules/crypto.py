@@ -1,5 +1,5 @@
 """
-Frostveil Crypto Engine — Chromium credential decryption (DPAPI + AES-256-GCM).
+FrostVeil Crypto Engine — Chromium credential decryption (DPAPI + AES-256-GCM).
 
 Pure Python. No external dependencies.
 Supports Windows DPAPI, macOS Keychain, and Linux secret-service decryption

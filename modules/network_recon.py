@@ -1,5 +1,5 @@
 """
-Frostveil Network Reconnaissance — extract WiFi profiles, DNS cache,
+FrostVeil Network Reconnaissance — extract WiFi profiles, DNS cache,
 saved network credentials, and network configuration.
 
 Pure Python, OS-native commands only.

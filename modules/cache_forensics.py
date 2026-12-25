@@ -1,5 +1,5 @@
 """
-Frostveil Cache Forensics — extract cached pages, images, API responses.
+FrostVeil Cache Forensics — extract cached pages, images, API responses.
 
 Chromium uses a custom disk cache format (blockfile or simple cache).
 This module parses both formats to recover cached web content metadata.

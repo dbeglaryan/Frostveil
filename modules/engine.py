@@ -1,5 +1,5 @@
 """
-Frostveil Concurrent Extraction Engine — parallel artifact collection.
+FrostVeil Concurrent Extraction Engine — parallel artifact collection.
 
 Uses ThreadPoolExecutor for I/O-bound database reads across multiple
 browser profiles simultaneously. Typically 5-10x faster than sequential.

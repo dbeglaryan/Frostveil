@@ -1,5 +1,5 @@
 """
-Frostveil Credential Extraction — extract saved passwords from browser Login Data.
+FrostVeil Credential Extraction — extract saved passwords from browser Login Data.
 
 Supports Chromium (Chrome/Edge) with AES-GCM decryption and Firefox logins.json.
 For authorized penetration testing and forensic investigations only.

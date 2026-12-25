@@ -2,6 +2,7 @@
 import re
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -48,3 +49,17 @@ def test_built_wheel_contains_the_dashboard(tmp_path):
         assert "ui/" + name in names, name + " missing from the wheel"
     for licence in ("ui/LUCIDE-LICENSE.txt", "ui/frost/fonts/OFL-Figtree.txt", "ui/frost/fonts/OFL-GeistMono.txt"):
         assert licence in names, licence + " missing from the wheel"
+
+
+@pytest.mark.slow
+def test_source_archive_is_complete(tmp_path):
+    pytest.importorskip("build.__main__")
+    done = subprocess.run([sys.executable, "-m", "build", "--sdist", "--no-isolation", "--outdir", str(tmp_path)],
+                          cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert done.returncode == 0, done.stdout[-2000:]
+    with tarfile.open(str(next(tmp_path.glob("*.tar.gz")))) as archive:
+        names = {name.split("/", 1)[-1] for name in archive.getnames()}
+    for name in ("LICENSE", "CHANGELOG.md", "SECURITY.md", "main.py", "ui/index.html", "ui/frost/build.mjs", "ui/frost/tokens.json",
+                 "docs/overview-dark.png", "docs/frostveil-icon.svg", "tests/__init__.py", "tests/dashboard_check.js"):
+        assert name in names, name + " missing from the source archive"
+    assert not [n for n in names if n.endswith((".pyc", ".log")) or n.startswith("build/")]

@@ -1,5 +1,5 @@
 """
-Frostveil Compromised Credentials Extraction — extract metadata about
+FrostVeil Compromised Credentials Extraction — extract metadata about
 compromised credentials from Chromium's Login Data database.
 
 Does NOT extract or store actual passwords — only compromise metadata.

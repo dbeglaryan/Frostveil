@@ -1,5 +1,5 @@
 """
-Frostveil Session Hijack Validator — extract live session tokens and
+FrostVeil Session Hijack Validator — extract live session tokens and
 assess their hijack potential.
 
 Analyzes extracted cookies and tokens to determine:
