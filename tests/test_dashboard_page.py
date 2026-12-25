@@ -34,12 +34,13 @@ def nasty_case():
             "match", "description", "category", "user_agent", "version", "address", "insecurity_type")
     rows = [{"artifact": a, "browser": NASTY, "profile": NASTY, "url": NASTY, "title": NASTY, "visit_count": 1,
              "visit_time_utc": WHEN, "extra": json.dumps({k: k + " " + NASTY for k in keys})}
-            for a in sorted(emitted_types()) + ["from_a_plugin"]]
+            for a in sorted(emitted_types()) + ["from_a_plugin", "constructor", "__proto__"]]
     rows += [{"artifact": "history", "browser": "chrome", "profile": "p", "url": f"https://news.example/{i}",
               "title": "News", "visit_count": 1, "visit_time_utc": f"2026-09-{i % 28 + 1:02d}T10:00:00+00:00", "extra": ""} for i in range(250)]
     rows.append({"artifact": "address", "browser": "chrome", "profile": "p", "url": "", "title": "Home", "visit_count": 1,
                  "visit_time_utc": None, "extra": json.dumps({"address": "Zürich"})})
-    finding = {"type": NASTY, "severity": NASTY, "url": NASTY, "detail": NASTY}
+    finding = {"type": NASTY, "severity": NASTY, "url": NASTY, "detail": "made-up reason " + NASTY,
+               "browser": NASTY, "artifact": "history", "timestamp": WHEN}
     ioc = {"overall_risk_level": NASTY, "overall_risk_score": NASTY, "urls_scanned": 3, "critical_findings": [finding],
            "critical_count": 131, "time_anomalies": [finding]}
     analysis = {"download_analysis": {"high_risk_count": 1, "risky_downloads": [
@@ -51,7 +52,8 @@ def nasty_case():
     return rows, ioc, analysis, manifest
 
 
-def test_every_page_shows_stored_text_as_text(tmp_path, monkeypatch):
+@pytest.mark.parametrize("width", [1440, 600])
+def test_every_page_shows_stored_text_as_text(tmp_path, monkeypatch, width):
     browser = find_browser()
     if not browser:
         pytest.skip("no Chrome or Edge on this computer")
@@ -68,7 +70,7 @@ def test_every_page_shows_stored_text_as_text(tmp_path, monkeypatch):
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     try:
         done = subprocess.run(
-            [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--window-size=1440,900",
+            [browser, "--headless=new", "--disable-gpu", "--no-first-run", f"--window-size={width},900",
              "--user-data-dir=" + str(tmp_path / "profile"), "--virtual-time-budget=30000", "--dump-dom",
              url.replace("/#", "/check#")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
     except subprocess.TimeoutExpired:

@@ -283,7 +283,7 @@ def _detect_time_anomalies(rows: list) -> list:
                 "type": "burst_activity",
                 "severity": 75,
                 "timestamp": timestamps[i].isoformat(),
-                "detail": f"{50}+ events in {window:.1f}s — possible automated browsing or scraping"
+                "detail": f"{50}+ events in {window:.1f}s, possible automated browsing or scraping"
             })
             break  # One finding per type
 

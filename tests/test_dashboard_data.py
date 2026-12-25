@@ -2,8 +2,13 @@
 import csv
 import gzip
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -96,7 +101,6 @@ def test_a_very_long_csv_value_opens(folder):
 
 
 def test_the_newest_file_is_opened_when_none_is_named(folder):
-    import os
     write_run(folder, "old")
     main.write_outputs(rows("new"), "csv", "artifacts_export.csv")
     os.utime("evidence.json", (1, 1))
@@ -176,3 +180,45 @@ def test_nothing_is_loaded_from_the_internet():
     for path in [ROOT / "ui" / n for n in ("index.html", "app.js", "style.css", "frost/frost.css", "frost/frost-tokens.css")]:
         links = set(re.findall(r"https?://[^\s\"')]+", path.read_text(encoding="utf-8")))
         assert links <= {"http://www.w3.org/2000/svg"}, path.name
+
+
+def test_json_under_the_default_file_name_opens(folder):
+    # --format json without --out writes to artifacts_export.csv
+    main.write_outputs(rows("alpha"), "json", "artifacts_export.csv")
+    assert server.load_data() == 3 and cache()["artifacts"][0]["hostname"] == "alpha"
+
+
+def test_rare_line_ends_inside_a_title_do_not_cut_a_json_line(folder):
+    title = "a\u2028b\u2029c\x85d"
+    main.write_outputs([dict(rows("alpha")[0], title=title)] * 2, "jsonl", "evidence.jsonl")
+    assert server.load_data("evidence.jsonl") == 2 and cache()["artifacts"][0]["title"] == title
+
+
+def test_one_site_is_found_when_other_records_have_no_address():
+    server.show_run(rows("alpha", 1) + [dict(rows("beta")[0], url=None)])
+    handler = server.FrostveilHandler.__new__(server.FrostveilHandler)
+    assert len(handler._domain_detail("alpha.example")) == 1
+
+
+def test_the_link_appears_at_once_when_the_output_is_not_a_window(folder):
+    """As in Docker without -t: the link is the only way in, so it must not wait in a buffer."""
+    data = folder / "\u0434\u0435\u043b\u043e.json"  # a name the old Windows character set does not have
+    data.write_text(json.dumps(rows("alpha")), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUNBUFFERED", "PYTHONUTF8")}
+    env["PYTHONIOENCODING"] = "cp1252"
+    program = subprocess.Popen([sys.executable, str(ROOT / "server.py"), "--data", str(data), "--port", "0", "--no-open"],
+                               cwd=str(folder), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    said = []
+    reader = threading.Thread(target=lambda: said.extend(iter(program.stdout.readline, b"")), daemon=True)
+    reader.start()
+    try:
+        for _ in range(100):
+            if any(b"#token=" in line for line in said) or program.poll() is not None:
+                break
+            time.sleep(0.05)
+        assert any(b"#token=" in line for line in said), b"".join(said).decode("cp1252")
+    finally:
+        program.kill()
+        program.wait()
+        reader.join(5)
+        program.stdout.close()

@@ -4,7 +4,7 @@
 h1:focus { outline: 0; }
 
 /* The second fact in a row leaves room for the first */
-@media screen and (min-width: 47.51em) { .fr-row > .fr-below { max-width: 60%; } }
+@media print, screen and (min-width: 47.51em) { .fr-row > .fr-below { max-width: 60%; } }
 
 /* The table and the picked record beside it */
 .case-table { min-width: 0; }
@@ -18,6 +18,8 @@ h1:focus { outline: 0; }
 .case-details > .fr-facts { max-height: calc(100dvh - 14rem); overflow: auto; }
 .case-details h2, .fr-dialog-head h2 { overflow-wrap: anywhere; }
 .case-details .fr-facts, .fr-dialog .fr-facts { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr); }
+/* In line with the title above */
+.fr-dialog-body > .fr-facts { padding-inline: 10px 0; }
 .case-table .fr-tab, .case-tabs .fr-tab { flex: none; white-space: nowrap; }
 .case-tabs { justify-self: start; }
 /* With the details open the names need the room. What is left out here is in the details. */
@@ -42,10 +44,12 @@ h1:focus { outline: 0; }
 
 /* A small bar beside a number that is also written out */
 .meter { width: 6rem; flex: none; }
+.meter + .fr-num { min-width: 1.75rem; }
 
 @media screen and (max-width: 47.5em) {
   #page { padding-top: var(--fr-space-4); }
   .case-table .fr-table-wrap { overflow: auto; }
+  .fr-dialog-body > .fr-facts { padding-inline: 16px 6px; }
   .case-table tr:is([aria-selected]:hover, [aria-selected=true]) > [data-end] { border-start-end-radius: var(--fr-corner-control); border-end-end-radius: var(--fr-corner-control); }
   .case-table tr[aria-selected=true] > [data-end] { box-shadow: var(--top), var(--bottom), inset -1px 0 0 var(--fr-control); }
   .case-table tr[aria-selected=true] > [data-end]:first-child { box-shadow: inset 0 0 0 1px var(--fr-control); }
@@ -54,7 +58,7 @@ h1:focus { outline: 0; }
 }
 @media print {
   .case-table .fr-table thead { position: static; background: none; }
-  .pager, .case-tabs { display: none; }
+  .pager, .case-tabs, .case-save { display: none; }
   .fr-columns-side { grid-template-columns: minmax(0, 1fr); }
   .case-details > .fr-facts { max-height: none; }
 }

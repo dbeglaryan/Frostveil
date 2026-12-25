@@ -19,7 +19,7 @@ const TOKEN = (() => {
 })();
 
 const state = {
-  rows: [], byType: {}, ioc: null, analysis: null, manifest: null, summary: {},
+  rows: [], byType: Object.create(null), ioc: null, analysis: null, manifest: null, summary: {},
   loading: true, error: "", query: "", queryPage: 0, focus: "", open: -1,
 };
 
@@ -69,6 +69,9 @@ function level(score, steps = [40, 60, 80]) {
 const meter = value => h("div", { class: "fr-progress meter", "aria-hidden": "true" },
   h("i", { vars: { "--value": Math.max(0, Math.min(100, Number(value) || 0)) + "%" } }));
 
+// A finding of the threat scan names the kind of record it came from, but is not a record itself
+const isFinding = row => !("extra" in row) && "severity" in row;
+
 /* ---------- words and numbers ---------- */
 
 const count = n => Number(n || 0).toLocaleString("en-US");
@@ -80,7 +83,7 @@ const KINDS = {
   lnk_file: "Shortcut file", wifi_profile: "Wi-Fi network", dns_cache: "Name lookup", arp_entry: "Network neighbour", network_interface: "Network adapter",
   credential: "Saved password", compromised_credential: "Compromised password", preference: "Browser setting", site_engagement: "Site use", autofill: "Form entry",
 };
-const kindOf = row => KINDS[row.artifact] || words(row.artifact);
+const kindOf = row => Object.hasOwn(KINDS, row.artifact) ? KINDS[row.artifact] : words(row.artifact);
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 
 // Times are read from the stored text and never moved to the time zone of this computer
@@ -317,6 +320,8 @@ function render() {
   $("page").className = "fr-page" + (view !== "overview" || state.query ? " fr-page-wide" : "");
   $("page").replaceChildren(...[content].flat(Infinity).filter(Boolean));
   $("scroll").scrollTop = 0;
+  const tab = $("page").querySelector(".fr-tab[aria-pressed=true]"), strip = tab?.parentElement;
+  if (strip) strip.scrollLeft += tab.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - tab.offsetWidth) / 2;
   // Put the focus back where the person was working. The search field keeps it while typing.
   const target = { tab: ".fr-tab[aria-pressed=true]", title: "#title" }[state.focus] || `[data-go="${state.focus}"]:not(:disabled)`;
   if (state.focus) ($("page").querySelector(target) || $("page").querySelector("[data-go=page]"))?.focus({ preventScroll: true });
@@ -420,9 +425,9 @@ function pick(tr, row, enter) {
   tr.setAttribute("aria-selected", "true");
   const grid = tr.closest(".case-grid");
   const close = () => { closeDetails(); tr.focus({ preventScroll: true }); };
-  const title = h("h2", { id: "details-title", tabindex: "-1" }, (row.artifact === "download" ? fileName(row.title) : row.title) || row.url || (row.artifact ? kindOf(row) : words(row.type)));
+  const title = h("h2", { id: "details-title", tabindex: "-1" }, (row.artifact === "download" ? fileName(row.title) : row.title) || row.url || (isFinding(row) ? words(row.type) : kindOf(row)));
   const shut = h("button", { type: "button", class: "fr-button fr-button-quiet fr-button-icon fr-button-small", "aria-label": "Close details", onclick: close }, icon("x", true));
-  const kind = h("p", { class: "fr-small fr-faint fr-grow" }, row.artifact ? kindOf(row) : "Finding");
+  const kind = h("p", { class: "fr-small fr-faint fr-grow" }, isFinding(row) ? "Finding" : kindOf(row));
   let box;
   if (matchMedia("(max-width: 61.25em)").matches) {
     box = h("dialog", { class: "fr-dialog fr-panel fr-panel-clear", "aria-labelledby": "details-title" },
@@ -456,13 +461,15 @@ function secret(value) {
 }
 
 function recordFacts(row) {
-  const known = [["When", row.visit_time_utc && `${when(row.visit_time_utc)}${/(Z|\+00:00)$/.test(row.visit_time_utc) ? " UTC" : ", no time zone stored"}`],
+  const time = isFinding(row) ? row.timestamp : row.visit_time_utc;
+  const known = [["When", time && `${when(time)}${/(Z|\+00:00)$/.test(time) ? " UTC" : ", no time zone stored"}`],
     ["Address", text(row.url), true], [{ credential: "User name", compromised_credential: "User name", search: "Searched for", download: "Saved as" }[row.artifact] || "Title", text(row.title)], ["Browser", text(row.browser)], ["Profile", text(row.profile), true], ["Count", text(row.visit_count)]];
-  const own = row.artifact ? extra(row) : Object.fromEntries(Object.entries(row).filter(([key]) => !["url", "title", "browser", "profile"].includes(key)));
+  const own = !isFinding(row) ? extra(row) : Object.fromEntries(Object.entries(row).filter(([key]) => !["url", "title", "browser", "profile", "timestamp"].includes(key))
+    .map(([key, value]) => [{ detail: "why", artifact: "found_in" }[key] || key, key === "artifact" ? kindOf(row) : key === "type" ? words(value) : value]));
   const more = Object.entries(own).filter(([, value]) => text(value) !== "").map(([key, value]) => {
     const shown = typeof value === "boolean" ? (value ? "Yes" : "No") : text(value);
-    const hide = row.artifact && !shown.startsWith("<") && (SECRETS.has(key) || (key === "extra" && ["credential", "cookie", "credit_card", "pii_finding"].includes(row.artifact)));
-    return [words(key), hide ? secret(shown) : shown, !hide && typeof value !== "number" && typeof value !== "boolean"];
+    const hide = !isFinding(row) && !shown.startsWith("<") && (SECRETS.has(key) || (key === "extra" && ["credential", "cookie", "credit_card", "pii_finding"].includes(row.artifact)));
+    return [words(key), hide ? secret(shown) : shown, !hide && !isFinding(row) && typeof value !== "number" && typeof value !== "boolean"];
   });
   return facts([...known, ...more]);
 }
@@ -606,9 +613,9 @@ function overview() {
         privacy.category_scores && panel("How much is exposed", "0 is nothing, 100 is a lot", h("ul", { class: "fr-list fr-panel-body" }, Object.entries(privacy.category_scores).sort((a, b) => b[1] - a[1]).map(([name, n]) =>
           h("li", { class: "fr-row" }, h("span", { class: "fr-grow" }, words(name)), meter(n), h("span", { class: "fr-num" }, count(n))))),
           privacy.not_collected?.length > 0 && h("p", { class: "fr-panel-foot fr-note fr-quiet" }, `Not collected: ${privacy.not_collected.map(words).join(", ")}`)),
-        panel("Take the records with you", null, h("div", { class: "fr-panel-body fr-stack" },
+        h("div", { class: "case-save" }, panel("Take the records with you", null, h("div", { class: "fr-panel-body fr-stack" },
           h("p", { class: "fr-note fr-quiet" }, "Both files hold every value in plain text, saved passwords too. Keep them safe."),
-          h("div", { class: "fr-line fr-wrap" }, button("Save as JSON", () => save("json")), button("Save as CSV", () => save("csv")), button("Print this page", () => print())))))),
+          h("div", { class: "fr-line fr-wrap" }, button("Save as JSON", () => save("json")), button("Save as CSV", () => save("csv")), button("Print this page", () => print()))))))),
   ];
 }
 
@@ -660,7 +667,7 @@ function setUpSearch() {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); show(true); input.select(); }
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (picked && !picked.box.open) picked.close();
-    else if (document.activeElement === input) { input.value = ""; search(); show(false); }
+    else if (document.activeElement === input) { input.value = ""; search(); show(false); open.focus(); }
   });
   return () => { input.value = ""; state.query = ""; show(false); };
 }

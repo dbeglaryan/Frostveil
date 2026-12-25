@@ -11,7 +11,7 @@ from modules import (history, bookmarks, cookies, downloads, searches, sessions,
                      hsts, site_engagement, compromised_creds,
                      export_formats, windows_artifacts, plugin_manager,
                      pdf_report)
-from modules.terminal import paint
+from modules.terminal import paint, prepare_output
 
 def _spreadsheet_safe(value):
     """Stop a spreadsheet from running a cell as a formula."""
@@ -88,6 +88,7 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
     return outputs
 
 def main():
+    prepare_output()
     ap = argparse.ArgumentParser(
         prog="frostveil",
         description=f"FrostVeil {utils.VERSION}. Reads what the browsers on this computer have stored, "
@@ -215,7 +216,7 @@ def main():
     # so the crypto module can use it for credential decryption
     if args.user_password:
         if not quiet:
-            print(f"[*] User password provided — enabling offline DPAPI decryption")
+            print(f"[*] User password provided. Offline DPAPI decryption is on")
         # Store for credential extraction to pick up
         import modules.crypto as _crypto_mod
         _crypto_mod._user_password = args.user_password

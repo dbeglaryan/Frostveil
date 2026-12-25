@@ -164,7 +164,7 @@ def test_spreadsheet_safe_csv_defuses_formulas(tmp_path):
 
 
 def test_version_is_one_constant():
-    assert utils.VERSION == "2.1.0"
+    assert utils.build_manifest({}, [], [], [])["frostveil_version"] == utils.VERSION == "2.2.0"
     for path in ("modules/report.py", "modules/pdf_report.py", "modules/html_report.py", "modules/opsec.py"):
         assert "2.0.0" not in Path(path).read_text(encoding="utf-8")
         assert "v2.0 " not in Path(path).read_text(encoding="utf-8")

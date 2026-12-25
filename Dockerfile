@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 LABEL maintainer="Frostveil Contributors"
 LABEL description="Frostveil — Advanced browser forensics & penetration testing toolkit"
-LABEL version="2.1.0"
+LABEL version="2.2.0"
 
 # Security: run as non-root
 RUN groupadd -r frostveil && useradd -r -g frostveil -m frostveil

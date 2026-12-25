@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from modules.terminal import paint
+from modules.terminal import paint, prepare_output
 
 BASE_DIR = Path(__file__).parent
 UI_DIR = BASE_DIR / "ui"
@@ -169,7 +169,7 @@ class FrostveilHandler(BaseHTTPRequestHandler):
             return []
         results = []
         for r in artifacts:
-            url = r.get("url", "")
+            url = str(r.get("url") or "")
             if domain in url:
                 results.append(r)
         return results
@@ -202,6 +202,12 @@ class FrostveilHandler(BaseHTTPRequestHandler):
             self.send_error(404, f"File not found: {filepath.name}")
 
 
+def hosts_for(bind, port):
+    """The names a browser may use for this dashboard. It leaves out the port when it is 80."""
+    names = {bind.lower(), "127.0.0.1", "localhost"}
+    return {f"{name}:{port}" for name in names} | (names if port == 80 else set())
+
+
 def create_server(bind="127.0.0.1", port=8080):
     """Start listening. Returns the server and the only link that opens it."""
     srv = DashboardServer((bind, port), FrostveilHandler)
@@ -209,7 +215,7 @@ def create_server(bind="127.0.0.1", port=8080):
     srv.token = secrets.token_urlsafe(24)
     everywhere = bind in ("", "0.0.0.0", "::")
     if not everywhere:
-        srv.allowed_hosts = {f"{h}:{port}" for h in (bind.lower(), "127.0.0.1", "localhost")}
+        srv.allowed_hosts = hosts_for(bind, port)
     if bind not in ("127.0.0.1", "localhost"):
         print(f"[!] WARNING: other computers on the network can reach this dashboard on {bind}.")
         print("    The connection is not encrypted. Anyone with the full link below can read every record.")
@@ -251,13 +257,13 @@ def read_records(path):
         raise DataError(f"{path.name} is a SQLite file. The dashboard reads CSV, JSON and JSON Lines.")
     try:
         text = raw.decode("utf-8-sig")
-        if path.name.lower().endswith((".csv", ".csv.gz")):
+        if text.lstrip()[:1] not in ("[", "{") and path.name.lower().endswith((".csv", ".csv.gz")):
             csv.field_size_limit(2 ** 31 - 1)  # stored values can be longer than the usual limit
             rows = [{k: v for k, v in row.items() if k} for row in csv.DictReader(io.StringIO(text, newline=""))]
         elif text.lstrip().startswith("["):
             rows = json.loads(text)
         else:
-            rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+            rows = [json.loads(line) for line in text.split("\n") if line.strip()]
     except (ValueError, csv.Error) as e:
         raise DataError(f"{path.name} is damaged or not a list of records: {e}")
     if not all(isinstance(r, dict) and "artifact" in r for r in rows):
@@ -333,6 +339,7 @@ def load_data(data_file=None):
 
 
 def main():
+    prepare_output()
     ap = argparse.ArgumentParser(
         prog="frostveil-dashboard",
         description="FrostVeil dashboard: look at one case in the browser, on this computer only"

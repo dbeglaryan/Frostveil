@@ -114,3 +114,9 @@ def test_page_has_no_inline_code():
     page = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
     assert not re.search(r"\son[a-z]+\s*=\s*[\"']", script + page)
     assert not re.search(r"<script(?![^>]*\ssrc=)", page)
+
+
+def test_the_usual_web_port_is_allowed():
+    """A browser leaves out the port when it is 80."""
+    assert {"127.0.0.1", "localhost", "127.0.0.1:80"} <= server.hosts_for("127.0.0.1", 80)
+    assert "localhost" not in server.hosts_for("127.0.0.1", 8080)

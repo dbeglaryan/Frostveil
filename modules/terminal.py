@@ -13,6 +13,12 @@ ANSI256 = {"accent": "1;38;5;66", "ok": "38;5;29", "warn": "38;5;130", "danger":
 ANSI16 = {"accent": "1", "ok": "1", "warn": "1", "danger": "1;4", "quiet": ""}
 
 
+def prepare_output():
+    """Show each line at once, also in a file or a container, and never stop at a letter the terminal lacks."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True, errors="backslashreplace")
+
+
 def _codes():
     if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb" or not getattr(sys.stdout, "isatty", lambda: False)():
         return {}

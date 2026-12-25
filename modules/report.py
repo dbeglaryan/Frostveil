@@ -194,7 +194,7 @@ def generate(manifest, ioc_report=None, analysis=None):
     md.append("## Output Files")
     md.append("")
     for f, h in manifest.get("outputs", {}).items():
-        md.append(f"- `{f}` — SHA256: `{h}`")
+        md.append(f"- `{f}`, SHA256: `{h}`")
     md.append("")
 
     # Errors

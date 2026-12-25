@@ -7,10 +7,22 @@
   const page = document.getElementById("page");
   const open = async hash => { location.hash = hash; await wait(20); };
   const key = (el, name) => el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  // In a narrow window the tabs scroll sideways and the search field is behind a button
+  const narrow = async () => {
+    await open("pii");
+    const tab = page.querySelector(".fr-tab[aria-pressed=true]").getBoundingClientRect();
+    check(tab.left >= 0 && tab.right <= innerWidth, "the open tab is in sight");
+    const input = document.getElementById("search"), button = document.getElementById("search-open");
+    button.click();
+    check(document.activeElement === input, "the search field gets the focus");
+    key(input, "Escape");
+    check(document.activeElement === button, "Escape gives the focus back to the search button");
+  };
   window.addEventListener("error", event => wrong.push("error: " + event.message));
   try {
     for (let i = 0; i < 200 && state.loading; i++) await wait(20);
     check(!state.error, "not loaded: " + state.error);
+    if (innerWidth < 700) { await narrow(); document.documentElement.dataset.result = JSON.stringify(wrong); return; }
     const nasty = state.rows.find(r => r.artifact === "credential");
 
     // Every kind of record is on its page, as text, and its details show the exact values
@@ -23,7 +35,8 @@
       if (!row) { wrong.push("no rows in " + name); continue; }
       row.click();
       const details = document.querySelector(".case-details");
-      check(details && (name === "ioc" || details.textContent.includes(nasty.title)), "details in " + name);
+      check(details && details.textContent.includes(nasty.title), "details in " + name);
+      if (name === "ioc") check(details.textContent.includes("made-up reason") && details.textContent.includes("14 October 2026"), "why and when of a finding");
       check(row.getAttribute("aria-selected") === "true", "picked row in " + name);
       check(!row.firstElementChild.classList.contains("fr-hide-narrow"), "first column goes away in a narrow window in " + name);
     }
