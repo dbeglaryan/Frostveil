@@ -48,7 +48,7 @@ Visits, searches, downloads, cookies and more, on one timeline. The bars show th
 <p>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/timeline-light.png">
-    <img src="docs/images/timeline-dark.png" width="100%" alt="The timeline: activity by hour and by day, a list of events, and the details of one visit">
+    <img src="docs/images/timeline-dark.png" width="100%" alt="Bars for the activity by hour and by day, the list of events, and the details of one visit">
   </picture>
 </p>
 
@@ -59,7 +59,7 @@ The threat scan points out look-alike addresses, names that look machine-made, b
 <p>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/threats-light.png">
-    <img src="docs/images/threats-dark.png" width="100%" alt="The threat scan with six findings, from critical to medium, and the reason for one of them">
+    <img src="docs/images/threats-dark.png" width="100%" alt="The threat scan with six findings, from critical to medium, and the reason for one of them: a Greek letter that looks like an n">
   </picture>
 </p>
 
@@ -92,7 +92,7 @@ The HTML report is a single file that opens without the internet and prints on w
 <p>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/report-light.png">
-    <img src="docs/images/report-dark.png" width="100%" alt="The top of an HTML report: what could not be read, the short answer, and the facts of the case">
+    <img src="docs/images/report-dark.png" width="100%" alt="Part of an HTML report: the critical and high findings with their addresses and reasons, and the unusual behaviour">
   </picture>
 </p>
 
@@ -136,6 +136,7 @@ To run it without installing, or in Docker, see [the guide](docs/USAGE.md#instal
 
 - **Tested on Windows with made-up data only.** It has not been tested on macOS or Linux, or against a real browser profile.
 - **Passwords are not proof.** Nobody else has reviewed the decryption. Passwords under the app-bound protection of newer Chrome and Edge versions, and Firefox passwords, may stay locked.
+- **Some Firefox profiles are read only in part.** Cookies and saved logins are read only when the name of the profile folder contains `.default`. Custom names are missed, and the case does not say so.
 - **Carved records may still be live data.** Check them against the live tables.
 - **Dates and sizes from the Firefox cache may be off.** Treat them as a lead.
 - **The manifest has only a checksum** unless you sign it with your own key (`--sign-key`). A checksum does not stop tampering.
@@ -168,6 +169,9 @@ To run it without installing, or in Docker, see [the guide](docs/USAGE.md#instal
 - WAL/journal carving finds URL strings but cannot prove a row was deleted; carved
   rows are labelled as possibly live, and must be confirmed against the live tables.
 - Safari is found but not read yet.
+- Firefox cookies and saved logins are read only from profile folders whose name
+  contains `.default`. Profiles with another name are skipped for these two, without a
+  note in the case. Their other records are read.
 - Password decryption has not been independently reviewed. Do not present
   decrypted credentials as proof.
 - The default manifest checksum is not proof against tampering (see [Forensic integrity](docs/USAGE.md#forensic-integrity)); use
@@ -194,7 +198,7 @@ To run it without installing, or in Docker, see [the guide](docs/USAGE.md#instal
 | Opera GX | Yes | No | No |
 | Waterfox | Yes | No | No |
 
-Every profile of these browsers is found by itself. macOS and Linux are written for, but not yet tested. Safari is found but not read yet.
+You do not have to point it to a profile: it looks in the usual folders. For Firefox profiles with a custom folder name, see the known faults above. macOS and Linux are written for, but not yet tested. Safari is found but not read yet.
 
 </details>
 
