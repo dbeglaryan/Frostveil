@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "frostveil"
 version = "2.1.0"
-description = "Advanced browser forensics, credential extraction, and threat analysis toolkit"
+description = "Browser forensics toolkit: reads browser records, looks for threats and shows the case in a local dashboard"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.8"
@@ -49,10 +49,12 @@ packages = ["modules", "plugins", "ui"]
 py-modules = ["main", "server"]
 
 [tool.setuptools.package-data]
-ui = ["*.html", "*.css", "*.js"]
+ui = ["*.html", "*.css", "*.js", "*.svg", "*.ico", "*.txt",
+      "frost/frost.css", "frost/frost-tokens.css", "frost/fonts/*", "frost/marks/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-v --tb=short"
+markers = ["slow: builds the package"]

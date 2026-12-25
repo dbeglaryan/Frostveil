@@ -57,6 +57,11 @@ jobs:
           python -m py_compile main.py
           python -m py_compile server.py
           for f in modules/*.py; do python -m py_compile "$f"; done
+      - name: Check the dashboard script and that the shared look was not edited by hand
+        run: |
+          node --check ui/app.js
+          node ui/frost/build.mjs --check
+          node ui/frost/test.mjs
 
   package:
     runs-on: ubuntu-latest
@@ -72,6 +77,7 @@ jobs:
           python -m pip install --no-deps --target /tmp/inst dist/*.whl
           test -f /tmp/inst/ui/index.html
           test -f /tmp/inst/ui/app.js
+          test -f /tmp/inst/ui/frost/frost.css
           cd /tmp/inst && python -c "import server; assert (server.UI_DIR / 'index.html').exists()"
 
   docker:

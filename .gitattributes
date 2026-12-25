@@ -1,0 +1,3 @@
+# Kept exactly as their authors wrote them
+ui/frost/fonts/*.txt -whitespace
+ui/frost/** text=auto eol=lf
