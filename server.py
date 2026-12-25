@@ -54,6 +54,7 @@ DATA_FILES = [stem + ending for stem in ("artifacts_export", "evidence") for end
 class DashboardServer(ThreadingHTTPServer):
     """One idle connection must not block the page, and two cases must not share a port."""
     daemon_threads = True
+    request_queue_size = 128  # with the usual 5, Windows can refuse a file of the page
     # On Windows this option would let a second dashboard start on a port already in use
     allow_reuse_address = os.name != "nt"
 
