@@ -1,7 +1,7 @@
-# Frostveil | Browser Forensics Toolkit – Usage Guide
+# FrostVeil usage guide
 
 ## Overview
-Frostveil is a forensic-ready browser artifact extractor that works across Chrome, Edge, and Firefox.  
+FrostVeil is a forensic-ready browser artifact extractor that works across Chrome, Edge, and Firefox.
 It collects history, cookies, bookmarks, downloads, searches, sessions, and extensions in a safe and portable way.
 
 ---
@@ -10,7 +10,7 @@ It collects history, cookies, bookmarks, downloads, searches, sessions, and exte
 No dependencies required.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/Frostveil.git
+git clone https://github.com/dbeglaryan/Frostveil.git
 cd Frostveil
 python main.py --help
 ```
@@ -33,6 +33,8 @@ source .venv/bin/activate  # Linux/macOS
 --compress                       Gzip compress output
 --timeline                       Export unified timeline.json
 --report                         Generate report.md
+--html-report                    Generate frostveil_report.html, one file
+--dashboard                      Open the case in your browser after the run
 ```
 
 ---
@@ -67,7 +69,7 @@ python main.py --format sqlite --report --timeline --compress
 - **timeline.json** → Unified timeline by timestamp
 - **report.md** → Human-readable summary
 - **manifest.json / manifest.json.sig** → Forensic integrity verification
-- **history_export.log** → Full acquisition log
+- **frostveil.log** → Full acquisition log
 
 ---
 
@@ -82,13 +84,13 @@ python main.py --format sqlite --report --timeline --compress
 Make a single-file executable:
 ```bash
 pip install pyinstaller
-pyinstaller --onefile main.py
+pyinstaller --onefile --add-data "ui:ui" main.py
 ```
 
 ---
 
 ## Forensics & Integrity
-- Frostveil copies databases before reading to prevent modification.
+- FrostVeil copies databases before reading to prevent modification.
 - All outputs are hashed (SHA256) and recorded in `manifest.json`.
 - Logs are timestamped in UTC.
 

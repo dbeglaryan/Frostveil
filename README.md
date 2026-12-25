@@ -1,16 +1,23 @@
-# Frostveil
+<img src="docs/frostveil-icon.svg" alt="" height="96">
 
-**A browser forensics, credential extraction, and threat analysis toolkit (under active repair — see Status below).**
+# FrostVeil
+
+**Reads what the browsers on a computer have stored, looks for signs of trouble, and shows the whole case on your own computer.**
 
 ![CI](https://github.com/dbeglaryan/Frostveil/actions/workflows/ci.yml/badge.svg)
-![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)
-![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
+![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-2E5478.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-2E5478.svg)
 
----
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/overview-light.png">
+  <img src="docs/overview-dark.png" width="1280" alt="The FrostVeil dashboard with a made-up case: 5,888 records from 3 browsers, and a button to look at 3 findings">
+</picture>
+
+The picture shows a made-up case. FrostVeil is still under repair, see Status below.
 
 ## Overview
 
-Frostveil is a pure-Python browser forensics toolkit designed for penetration testers, DFIR analysts, and security researchers. It extracts, correlates, and analyzes browser artifacts across all major Chromium-based and Firefox browsers on Windows, macOS, and Linux. All extraction, analysis, and reporting runs without third-party dependencies.
+FrostVeil is a pure-Python browser forensics toolkit designed for penetration testers, DFIR analysts, and security researchers. It extracts, correlates, and analyzes browser artifacts across all major Chromium-based and Firefox browsers on Windows, macOS, and Linux. All extraction, analysis, and reporting runs without third-party dependencies.
 
 **15,000+ lines of pure Python across 39 modules.**
 
@@ -36,7 +43,8 @@ the parts you need are listed as reliable here.
   valid timestamps, stable record ids, no leaked passwords or cookie values, and a
   signed manifest that covers them.
 - The dashboard: it opens only with the link printed at start, shows stored text as
-  text, hides secrets until clicked, and says "not checked" instead of a green zero.
+  text, hides secrets until you press Show, never mixes the reports of two runs, and
+  says "not checked" instead of zero.
 
 **Known faults, not yet fixed:**
 - The Firefox cache2 metadata offset is approximate (the per-chunk hash region is
@@ -267,7 +275,7 @@ python main.py --credentials --user-password "P@ssw0rd" --format json --out evid
 
 ## Dashboard
 
-Frostveil includes a local web dashboard for interactive analysis of extraction results. It is a single-page application served by Python's built-in HTTP server with no external dependencies.
+The dashboard shows one case in your browser. Python's built-in web server runs it on this computer only, and it needs no internet.
 
 Open it with the full link printed in the terminal. The link is new each time the dashboard starts, and nothing can be read without it.
 
@@ -280,16 +288,15 @@ python server.py --data evidence.json
 python server.py --data evidence.json --port 9090 --no-open
 ```
 
-The dashboard provides 26 views including:
-- Summary view with artifact counts and risk scores, and a list of any source that could not be fully read
-- One view per artifact type, each a searchable, paged table
-- A search box across all extracted data
-- Timeline with activity-by-hour and activity-by-day charts
-- IOC and threat analysis results
-- Media history and site engagement views
-- Compromised credentials view
-- Windows artifacts view
-- Cloud accounts, PII, fingerprint, and session hijack views
+What you see:
+- **Overview**: how much was found, the most serious findings, and any source that could not be fully read
+- **Timeline**: every record with a time, newest first, with the activity by hour and by day
+- **Threats, Browsing, Accounts, Browser, Computer**: one table for each kind of record, with its count. Pick a row to see everything that is stored about it
+- **Search** (Ctrl+K): looks through every record, also in the stored details
+
+Passwords, cookie values, card numbers and stored secrets stay hidden until you press Show. The dashboard works with the keyboard, in a narrow window, and in dark and light.
+
+`--data` takes CSV, JSON and JSON Lines, also compressed. Without it the newest `evidence` or `artifacts_export` file in the folder is opened. Reports such as `ioc_report.json` are shown only when `manifest.json` names both them and the data file, so two cases never mix.
 
 API endpoints are available at `/api/artifacts`, `/api/ioc`, `/api/analysis`, `/api/timeline`, `/api/summary`, `/api/search`, and `/api/domain`.
 
@@ -334,14 +341,14 @@ API endpoints are available at `/api/artifacts`, `/api/ioc`, `/api/analysis`, `/
 | `opsec`              | Process masking, trace cleanup, encrypted output bundles               |
 | `engine`             | Parallel extraction engine with thread pool                            |
 | `report`             | Markdown report generation                                            |
-| `html_report`        | Self-contained HTML report with embedded CSS and charts                |
+| `html_report`        | HTML report in one file, with styles, fonts and logo inside            |
 
 ## Output Formats
 
 | Format   | Description                                                 |
 |----------|-------------------------------------------------------------|
 | `csv`    | Standard CSV with headers. Default output format.           |
-| `json`   | Pretty-printed JSON array. Required for dashboard input.    |
+| `json`   | Pretty-printed JSON array.                                  |
 | `jsonl`  | Newline-delimited JSON. One record per line.                |
 | `sqlite` | SQLite database. Useful for ad-hoc SQL queries on results.  |
 
@@ -389,7 +396,7 @@ frostveil/
   Dockerfile           # Container build
   modules/             # All extraction and analysis modules
   plugins/             # Community plugins (drop-in Python modules)
-  ui/                  # Dashboard SPA (HTML, CSS, JS)
+  ui/                  # Dashboard page, and the look it shares with the HTML report
   tests/               # Test suite
 ```
 
@@ -418,3 +425,5 @@ The authors assume no liability for misuse of this software. Users are solely re
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.
+
+The fonts Figtree and Geist Mono are under the SIL Open Font License (`ui/frost/fonts/`). The icons are from Lucide, under the ISC License (`ui/LUCIDE-LICENSE.txt`).

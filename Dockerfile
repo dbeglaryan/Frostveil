@@ -33,4 +33,5 @@ CMD ["--help"]
 #   docker build -t frostveil .
 #   docker run -v /path/to/browser/data:/data -v $(pwd)/output:/output frostveil --full --format json --out /output/evidence.json
 #   # view a case you already collected (mount the folder that holds case.json):
-#   docker run -p 8080:8080 -v $(pwd)/output:/output -w /output frostveil-dashboard
+#   docker run -p 127.0.0.1:8080:8080 -v $(pwd)/output:/output -w /output --entrypoint python \
+#     frostveil /opt/frostveil/server.py --data case.json --bind 0.0.0.0 --no-open

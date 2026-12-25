@@ -130,8 +130,10 @@ Add any relevant CLI flags or output handling to `main.py`.
 
 ### 4. Add a dashboard renderer
 
-- Add a renderer function in `ui/app.js` that formats your artifact type for display.
-- Add a navigation entry in `ui/index.html` so the artifact type appears in the sidebar.
+- Add a view to `VIEWS` in `ui/app.js`: its title, the artifact types it shows, the flag that collects them, and its columns.
+- Name the view in one of the `PLACES` below it. A type that no view names is still shown, under "Other".
+- Put stored text on the page only with `h()`. A test fails when the page builds HTML from strings.
+- The look lives in `ui/frost/`, a copy that is not edited by hand. What the dashboard needs beyond it goes in `ui/style.css`.
 
 ### 5. Add tests
 

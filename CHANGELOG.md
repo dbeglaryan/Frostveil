@@ -62,11 +62,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSV output is readable in Excel, and `--spreadsheet-safe` writes a copy that spreadsheets cannot run as a formula
 - Every file carries one version number
 
+- The dashboard never shows the reports of another run beside your records. Reports count only when the manifest names both files
+- `--dashboard` shows the run that just finished, with every output format and file name
+- The dashboard opens CSV, JSON and JSON Lines, also compressed, and says in one line why a file cannot be shown
+- Search counts every match and finds accents and Windows paths in stored details. Clearing it goes back to the page you were on
+- Carved records, bookmarks and every other kind of record have a page
+- Long tables have a page number, first and last, and "Go to" a day. The focus stays on the button and the page starts at the top
+- The HTML and Markdown reports end with the real version number
+
 ### Security
 - The dashboard opens only with a link that is new each time it starts. Other websites, other users and other host names are refused
 - The dashboard warns before it listens on the network
 
 ### Changed
+- New look for the dashboard, the HTML report and the command line, in dark and light, with the FrostVeil logo. The 26 menu entries are now 8 places
+- The dashboard page is built without any HTML from strings, and its content policy no longer allows inline styles
+- The HTML report opens without the internet, holds its fonts, lists every source that could not be read, and says how many findings a short list leaves out
+- `/api/search` answers with `total`, `truncated` and `rows`
 - Privacy exposure is the highest category, not an average, and names what was not collected
 - `analysis_report.json`: `reuse_risk` and `reused_usernames` are replaced by `shared_usernames`
 - Digits used as letters, such as `g00gle` or `paypa1`, are now checked against the site name, with or without `www`
