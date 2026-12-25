@@ -52,6 +52,7 @@ The first published release.
 - `.gitignore` covers every output format and keeps the test fixtures
 - CI builds the package and checks it installs and serves the dashboard
 - Corrected the Docker example and the dashboard feature list in the README
+- The list of browsers matches the code: Safari is found but not read yet, and Opera GX and Waterfox are read on Windows only
 - Visits, sessions and active days count every recorded visit, not only the last one per page, and other record types no longer count as visits
 - Times with and without a zone no longer stop the threat scan. One failing scan is recorded and the case is still saved
 - Expiry dates are no longer treated as activity

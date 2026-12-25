@@ -61,6 +61,6 @@ def test_source_archive_is_complete(built):
     with tarfile.open(str(built[1])) as archive:
         names = {name.split("/", 1)[-1] for name in archive.getnames()}
     for name in ("LICENSE", "CHANGELOG.md", "SECURITY.md", "main.py", "ui/index.html", "ui/frost/build.mjs", "ui/frost/tokens.json", ".gitignore",
-                 "docs/overview-dark.png", "docs/frostveil-icon.svg", "tests/__init__.py", "tests/dashboard_check.js"):
+                 "docs/images/overview-dark.png", "docs/images/logo-on-dark.svg", "tests/__init__.py", "tests/dashboard_check.js"):
         assert name in names, name + " missing from the source archive"
     assert not [n for n in names if n.endswith((".pyc", ".log")) or n.startswith("build/")]
