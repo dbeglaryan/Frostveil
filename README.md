@@ -134,9 +134,8 @@ To run it without installing, or in Docker, see [the guide](docs/USAGE.md#instal
 > [!WARNING]
 > Some parts of FrostVeil still have known faults. Do not rely on it for a real investigation until the parts you need are listed as reliable below.
 
-- **Tested on Windows with made-up data only.** It has not been tested on macOS or Linux, or against a real browser profile.
+- **Tested on Windows with made-up data only.** The automatic tests also run on Linux and macOS. It has not been tried against a real browser profile.
 - **Passwords are not proof.** Nobody else has reviewed the decryption. Passwords under the app-bound protection of newer Chrome and Edge versions, and Firefox passwords, may stay locked.
-- **Some Firefox profiles are read only in part.** Cookies and saved logins are read only when the name of the profile folder contains `.default`. Custom names are missed, and the case does not say so.
 - **Carved records may still be live data.** Check them against the live tables.
 - **Dates and sizes from the Firefox cache may be off.** Treat them as a lead.
 - **The manifest has only a checksum** unless you sign it with your own key (`--sign-key`). A checksum does not stop tampering.
@@ -169,14 +168,11 @@ To run it without installing, or in Docker, see [the guide](docs/USAGE.md#instal
 - WAL/journal carving finds URL strings but cannot prove a row was deleted; carved
   rows are labelled as possibly live, and must be confirmed against the live tables.
 - Safari is found but not read yet.
-- Firefox cookies and saved logins are read only from profile folders whose name
-  contains `.default`. Profiles with another name are skipped for these two, without a
-  note in the case. Their other records are read.
 - Password decryption has not been independently reviewed. Do not present
   decrypted credentials as proof.
 - The default manifest checksum is not proof against tampering (see [Forensic integrity](docs/USAGE.md#forensic-integrity)); use
   `--sign-key` with a secret key for a real signature.
-- Nothing has been tested on macOS or Linux, or against a real browser profile.
+- Nothing has been tried by hand on macOS or Linux, or against a real browser profile. The automatic tests run on all three systems.
 
 </details>
 
