@@ -1,11 +1,15 @@
 # Changelog
 
-All notable changes to Frostveil are documented in this file.
+All notable changes to FrostVeil are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [2.2.0] - 2026-12-25
+
+The first published release.
 
 ### Fixed
 - Records from different browser profiles no longer get mixed or lost when profiles are read in parallel
@@ -31,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Temporary copies are private to each run and are removed even when a run stops early
 - CSV and SQLite output keep every column when record types have different fields
 - Half an emoji in a title no longer stops the run
+- The dashboard no longer waits for a lookup of the computer's name, which could take half a minute on a Mac
 - Page titles and links from visited sites can no longer run code in the dashboard
 - Dashboard search works from every view, and its paging works
 - The Recovered, Cache and Favicons views show the records the extractors write
@@ -47,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.gitignore` covers every output format and keeps the test fixtures
 - CI builds the package and checks it installs and serves the dashboard
 - Corrected the Docker example and the dashboard feature list in the README
+- The list of browsers matches the code: Safari is found but not read yet, and Opera GX and Waterfox are read on Windows only
 - Visits, sessions and active days count every recorded visit, not only the last one per page, and other record types no longer count as visits
 - Times with and without a zone no longer stop the threat scan. One failing scan is recorded and the case is still saved
 - Expiry dates are no longer treated as activity
@@ -61,12 +67,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reports say how many findings exist when a list is shortened
 - CSV output is readable in Excel, and `--spreadsheet-safe` writes a copy that spreadsheets cannot run as a formula
 - Every file carries one version number
+- The dashboard never shows the reports of another run beside your records. Reports count only when the manifest names both files
+- `--dashboard` shows the run that just finished, with every output format and file name
+- The dashboard opens CSV, JSON and JSON Lines, also compressed, and says in one line why a file cannot be shown
+- Search counts every match and finds accents and Windows paths in stored details. Clearing it goes back to the page you were on
+- Carved records, bookmarks and every other kind of record have a page
+- Long tables have a page number, first and last, and "Go to" a day. The focus stays on the button and the page starts at the top
+- The HTML and Markdown reports end with the real version number
+- The details of a threat finding show its reason, severity and time
+- The dashboard link appears at once when the output goes to a file or a container, and a name the terminal cannot show no longer stops the program
+- `--cleanup` no longer deletes files of other programs from the temporary folder
+- The Docker image writes to `/output` and can create its log file there. The example mounts a home folder, the only place the program looks
+- The source archive holds the tests, the documentation and the checks of the shared look
 
 ### Security
 - The dashboard opens only with a link that is new each time it starts. Other websites, other users and other host names are refused
 - The dashboard warns before it listens on the network
 
 ### Changed
+- New look for the dashboard, the HTML report and the command line, in dark and light, with the FrostVeil logo. The 26 menu entries are now 8 places
+- The dashboard page is built without any HTML from strings, and its content policy no longer allows inline styles
+- The HTML report opens without the internet, holds its fonts, lists every source that could not be read, and says how many findings a short list leaves out
+- `/api/search` answers with `total`, `truncated` and `rows`
 - Privacy exposure is the highest category, not an average, and names what was not collected
 - `analysis_report.json`: `reuse_risk` and `reused_usernames` are replaced by `shared_usernames`
 - Digits used as letters, such as `g00gle` or `paypa1`, are now checked against the site name, with or without `www`

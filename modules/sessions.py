@@ -1,5 +1,5 @@
 """
-Frostveil Session Parser — extract actual tab/window data from browser sessions.
+FrostVeil Session Parser — extract actual tab/window data from browser sessions.
 
 Supports:
 - Chromium SNSS format (Session/Tabs files) — binary command-based format

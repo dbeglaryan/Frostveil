@@ -82,6 +82,7 @@ coverage.xml
 # JSON output files (all *.json except package.json)
 *.json
 !package.json
+!ui/frost/tokens.json
 
 # CSV exports
 *.csv

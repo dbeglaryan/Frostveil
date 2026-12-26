@@ -233,3 +233,16 @@ def test_undecrypted_passwords_are_not_counted_as_decrypted():
     found = analyzer.full_analysis(rows)["credential_analysis"]
     assert found["decrypted_count"] == 1, "only the one real password is decrypted"
     assert found["total_credentials"] == 4
+
+
+def test_cleaning_up_leaves_the_files_of_other_programs_alone(tmp_path, monkeypatch):
+    import tempfile
+    from modules import opsec
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    for name in ("copy_of_my_thesis.docx", "artifact_1.zip", "fv_notes.txt"):
+        (tmp_path / name).write_text("not ours")
+    (tmp_path / "frostveil.log").write_text("ours")
+    opsec.cleanup_all_traces()
+    left = {p.name for p in tmp_path.iterdir()}
+    assert {"artifact_1.zip", "copy_of_my_thesis.docx", "fv_notes.txt"} <= left and "frostveil.log" not in left

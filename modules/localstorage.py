@@ -1,5 +1,5 @@
 """
-Frostveil LocalStorage extraction — Chromium LevelDB and the Firefox stores.
+FrostVeil LocalStorage extraction — Chromium LevelDB and the Firefox stores.
 
 Chromium keeps LocalStorage in a LevelDB folder; this module reads it with the
 pure-Python reader in modules/leveldb.py, decoding the one-byte encoding marker

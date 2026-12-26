@@ -1,5 +1,5 @@
 """
-Frostveil Plugin Manager — lightweight plugin/extension architecture.
+FrostVeil Plugin Manager — lightweight plugin/extension architecture.
 
 Discovers, validates, and executes plugins from a ``plugins/`` directory.
 Each plugin is a standalone Python file that exposes a fixed interface

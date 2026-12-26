@@ -1,8 +1,11 @@
-/* ================================================================
-   FROSTVEIL DASHBOARD — Interactive forensic analysis SPA
-   ================================================================ */
+/* FrostVeil dashboard: one case, read from the local server.
 
-const API = "";
+   Titles, addresses and stored values come from other people's websites. They are only ever
+   put on the page as text, through h() below. Nothing here builds HTML from strings. */
+
+"use strict";
+
+const PAGE_SIZE = 100;
 
 // The link printed in the terminal carries the access token after "#".
 // Keep it for reloads of this tab and take it out of the address bar.
@@ -14,1747 +17,674 @@ const TOKEN = (() => {
   }
   return given || sessionStorage.getItem("frostveil-token") || "";
 })();
-const PAGE_SIZE = 100;
 
-let state = {
-  artifacts: [],
-  ioc: null,
-  analysis: null,
-  manifest: null,
-  summary: null,
-  currentView: "overview",
-  pages: {},
-  loading: true,
-  loadError: null,
-  search: null,
+const state = {
+  rows: [], byType: Object.create(null), ioc: null, analysis: null, manifest: null, summary: {},
+  loading: true, error: "", query: "", queryPage: 0, focus: "", open: -1,
 };
 
-// ---- Bootstrap ----
-document.addEventListener("DOMContentLoaded", async () => {
-  setupNav();
-  setupSearch();
-  setupDetailPanel();
-  setupClicks();
-  renderCurrentView();
-  await loadAllData();
-  renderCurrentView();
-});
+const $ = id => document.getElementById(id);
 
-async function loadAllData() {
-  try {
-    const [artifacts, ioc, analysis, manifest, summary] = await Promise.all([
-      fetchJSON("/api/artifacts"),
-      fetchJSON("/api/ioc"),
-      fetchJSON("/api/analysis"),
-      fetchJSON("/api/manifest"),
-      fetchJSON("/api/summary"),
-    ]);
-    state.artifacts = Array.isArray(artifacts) ? artifacts : [];
-    state.ioc = ioc && !ioc.error ? ioc : null;
-    state.analysis = analysis && !analysis.error ? analysis : null;
-    state.manifest = manifest && !manifest.error ? manifest : null;
-    state.summary = summary && !summary.error ? summary : null;
+/* ---------- building the page ---------- */
 
-    state.loading = false;
-
-    // Update topbar
-    document.getElementById("artifact-count").textContent =
-      state.loadError ? "not loaded" : `${state.artifacts.length.toLocaleString()} artifacts`;
-
-    const risk = state.ioc?.overall_risk_level || "Not checked";
-    const badge = document.getElementById("risk-badge");
-    badge.textContent = risk;
-    badge.className = "badge " + String(risk).toLowerCase().replace(/[^a-z]/g, "");
-    showCaseHeader();
-    markMenuCounts();
-  } catch (e) {
-    console.error("Failed to load data:", e);
-    state.loading = false;
-    state.loadError = "The records could not be shown. See the browser console for details.";
+function h(tag, attrs, ...inside) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === "onclick") el.addEventListener("click", value);
+    else if (name === "vars") for (const [k, v] of Object.entries(value)) el.style.setProperty(k, v);
+    else el.setAttribute(name, value === true ? "" : value);
   }
+  el.append(...inside.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false));
+  return el;
 }
 
-async function fetchJSON(url) {
+function icon(name, small) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", small ? "fr-icon fr-icon-small" : "fr-icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+
+const button = (words, onclick, kind, attrs) => h("button", { type: "button", class: "fr-button " + (kind || ""), onclick, ...attrs }, words);
+
+const panel = (title, fact, ...inside) => h("section", { class: "fr-panel" },
+  h("div", { class: "fr-panel-head" }, h("h2", null, title), fact && h("p", { class: "fr-note fr-faint" }, fact)), inside);
+
+const notice = (kind, title, ...inside) => h("div", { class: "fr-notice fr-notice-" + kind },
+  icon(kind === "danger" ? "circle-alert" : "triangle-alert"), h("div", { class: "fr-grow" }, h("h3", null, title), inside));
+
+const facts = pairs => h("dl", { class: "fr-facts" }, pairs.filter(([, value]) => value !== "" && value !== null && value !== undefined)
+  .map(([name, value, exact]) => [h("dt", null, name), h("dd", { class: exact ? "fr-path" : null }, value)]));
+
+const LEVELS = ["", "Low", "Medium", "High", "Critical"];
+function level(score, steps = [40, 60, 80]) {
+  const n = 1 + steps.filter(step => Number(score) >= step).length;
+  return h("span", { class: "fr-level", "data-level": n }, h("i"), h("i"), h("i"), h("i"), LEVELS[n]);
+}
+
+const meter = value => h("div", { class: "fr-progress meter", "aria-hidden": "true" },
+  h("i", { vars: { "--value": Math.max(0, Math.min(100, Number(value) || 0)) + "%" } }));
+
+// A finding of the threat scan names the kind of record it came from, but is not a record itself
+const isFinding = row => !("extra" in row) && "severity" in row;
+
+/* ---------- words and numbers ---------- */
+
+const count = n => Number(n || 0).toLocaleString("en-US");
+const many = (n, one, more) => `${count(n)} ${Number(n) === 1 ? one : more || one + "s"}`;
+const words = name => { const text = String(name || "").replace(/_/g, " ").trim(); return text.charAt(0).toUpperCase() + text.slice(1).replace(/\b(ip|url|dns|usb|id|html)\b/g, x => x.toUpperCase()); };
+const KINDS = {
+  localstorage: "Site storage", indexeddb: "Site database", pii_finding: "Private data", session_hijack: "Sign-in cookie", session: "Open tab",
+  ghost_visit: "Icon without history", favicon: "Site icon", anti_forensics: "Sign of clearing", hsts_entry: "HTTPS-only site", url_prediction: "Address suggestion",
+  lnk_file: "Shortcut file", wifi_profile: "Wi-Fi network", dns_cache: "Name lookup", arp_entry: "Network neighbour", network_interface: "Network adapter",
+  credential: "Saved password", compromised_credential: "Compromised password", preference: "Browser setting", site_engagement: "Site use", autofill: "Form entry",
+};
+const kindOf = row => Object.hasOwn(KINDS, row.artifact) ? KINDS[row.artifact] : words(row.artifact);
+const MONTHS = "January February March April May June July August September October November December".split(" ");
+
+// Times are read from the stored text and never moved to the time zone of this computer
+function parts(time) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?/.exec(String(time || ""));
+  return m && MONTHS[m[2] - 1] ? { day: `${m[1]}-${m[2]}-${m[3]}`, date: [Number(m[3]), MONTHS[m[2] - 1], m[1]], hour: Number(m[4] || 0), clock: m[4] ? `${m[4]}:${m[5]}:${m[6] || "00"}` : "" } : null;
+}
+function when(time, short) {
+  const p = parts(time);
+  if (!p) return String(time || "");
+  const month = short ? p.date[1].slice(0, 3) : p.date[1];
+  return `${p.date[0]} ${month} ${p.date[2]}${p.clock ? ", " + p.clock : ""}`;
+}
+
+const parsed = new WeakMap();
+function extra(row) {
+  if (parsed.has(row)) return parsed.get(row);
+  let value = row.extra || {};
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { value = { extra: value }; }
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) value = { extra: value };
+  parsed.set(row, value);
+  return value;
+}
+const text = value => value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+
+/* ---------- the views ----------
+   Every record type has one view, and the views stand together in a few places.
+   A column is [head, what to show, width in rem, options]. */
+
+const WHEN = ["When (UTC)", r => when(r.visit_time_utc, true), 11.5, { num: true }];
+const BROWSER = ["Browser", r => r.browser, 6.5, { quiet: true, wide: true }];
+const ADDRESS = ["Address", r => r.url, 0, { path: true }];
+const quiet = { quiet: true, wide: true };
+const from = key => r => text(extra(r)[key]);
+const uses = (head = "Uses") => [head, r => r.visit_count === "" || r.visit_count === null || r.visit_count === undefined ? "" : count(r.visit_count), 5, { num: true, wide: true }];
+const fileName = path => String(path || "").split(/[\\/]/).pop();
+const folder = path => String(path || "").slice(0, -fileName(path).length || undefined);
+const size = n => !n ? "" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : count(n) + " bytes";
+const yes = value => value ? "Yes" : "";
+
+const VIEWS = {
+  overview: { title: "Overview" },
+  timeline: { title: "Timeline" },
+  ioc: { title: "Threat scan", flag: "--ioc-scan" },
+  antiforensics: { title: "Signs of clearing", types: ["anti_forensics"], flag: "--anti-forensics", columns: [
+    ["Severity", r => level(extra(r).severity), 6.5], ["Finding", r => words(r.title), 0, { main: true }], ["Why", from("detail"), 0, quiet], BROWSER, WHEN] },
+  history: { title: "History", types: ["history"], columns: [["Title", r => r.title || "No title", 0, { main: true }], ADDRESS, uses("Visits"), BROWSER, WHEN] },
+  downloads: { title: "Downloads", types: ["download"], columns: [
+    ["File", r => fileName(r.title) || r.title, 0, { main: true }], ["Folder", r => folder(r.title), 0, { ...quiet, path: true }], ["From", r => r.url, 0, { path: true, wide: true }], BROWSER, WHEN] },
+  search: { title: "Searches", types: ["search"], columns: [["Searched for", r => r.title, 0, { main: true }], ["Where", r => extra(r).search_engine || extra(r).field_name || "", 9, quiet], uses(), BROWSER, WHEN] },
+  bookmarks: { title: "Bookmarks", types: ["bookmark"], columns: [["Title", r => r.title || "No title", 0, { main: true }], ADDRESS, BROWSER, WHEN] },
+  sessions: { title: "Open tabs", types: ["session"], columns: [["Title", r => r.title || "No title", 0, { main: true }], ADDRESS, ["Found in", r => extra(r).source_file || extra(r).source || extra(r).method || "", 9, quiet], BROWSER] },
+  media: { title: "Media", types: ["media_playback", "media_watchtime"], flag: "--media-history", columns: [
+    ["Title", r => r.title || (r.artifact === "media_watchtime" ? "Watch time for this site" : "No title"), 0, { main: true }], ADDRESS,
+    ["Length", r => { const s = extra(r).duration_ms ? extra(r).duration_ms / 1000 : extra(r).watchtime_s; return s ? `${(s / 60).toFixed(1)} min` : ""; }, 6, { num: true, wide: true }], WHEN] },
+  engagement: { title: "Site use", types: ["site_engagement"], flag: "--site-engagement", note: "The browser's own score of how much each site is used, from 0 to 100.",
+    sort: (a, b) => (parseFloat(b.title) || 0) - (parseFloat(a.title) || 0), columns: [ADDRESS, ["Score", r => Math.round(parseFloat(r.title) || 0), 5, { num: true }], BROWSER, WHEN] },
+  credentials: { title: "Saved passwords", types: ["credential"], flag: "--credentials", columns: [
+    ["Site", r => r.url, 0, { main: true }], ["User name", r => r.title, 0],
+    ["Password", r => { const p = text(extra(r).password); return !p ? "" : p.startsWith("<") ? words(p.replace(/[<>]/g, "").replace(":", ", ")) : "Hidden"; }, 8, quiet], uses(), BROWSER, WHEN] },
+  compromised: { title: "Compromised", types: ["compromised_credential"], flag: "--compromised-creds", note: "Passwords the browser itself has marked as unsafe.", columns: [
+    ["Why", r => words(extra(r).insecurity_type), 8], ["Site", r => r.url, 0, { main: true }], ["User name", r => r.title, 0], WHEN] },
+  cookies: { title: "Cookies", types: ["cookie"], columns: [
+    ["Site", r => r.url, 0, { main: true }], ["Name", r => r.title, 0], ["Kind", r => words(extra(r).classification), 8, quiet],
+    ["Secure", r => yes(extra(r).secure), 5, quiet], BROWSER, WHEN] },
+  hijack: { title: "Sign-in cookies", types: ["session_hijack"], flag: "--session-hijack", note: "Cookies that keep someone signed in, and how well they are protected.", columns: [
+    ["Risk", r => level(extra(r).risk_score, [30, 50, 70]), 6.5], ["Service", r => extra(r).service || r.title, 0, { main: true }], ["Site", r => r.url, 0, { path: true }], ["Cookie", from("cookie_name"), 0, quiet],
+    ["Runs out", r => extra(r).is_expired ? "Expired" : extra(r).expires_in || "Not known", 8, quiet], ["Weak points", r => many((extra(r).security_issues || []).length, "point"), 7, { num: true }]] },
+  cloud: { title: "Cloud accounts", types: ["cloud_account"], flag: "--cloud-accounts", columns: [
+    ["Service", r => r.title, 0, { main: true }], ["Account", r => r.url, 0, { path: true }], ["Signs", r => count(r.visit_count), 5, { num: true, wide: true }],
+    ["Signed in", r => extra(r).has_active_session ? "Probably" : "No sign of it", 8, quiet], BROWSER, WHEN] },
+  autofill: { title: "Forms and cards", types: ["credit_card", "address", "autofill"], flag: "--autofill", columns: [
+    ["Kind", kindOf, 7], ["What", r => r.title, 0, { main: true }], ["Details", r => extra(r).address || (extra(r).expiration ? "Expires " + extra(r).expiration : ""), 0, quiet], uses(), WHEN] },
+  pii: { title: "Private data", types: ["pii_finding"], flag: "--pii-scan", columns: [
+    ["Severity", r => level(extra(r).severity, [40, 70, 90]), 6.5], ["Finding", r => extra(r).description || r.title, 0, { main: true }], ["Group", r => words(extra(r).category), 8, quiet], ["Found in", r => r.url, 0, { path: true, wide: true }], WHEN] },
+  extensions: { title: "Extensions", types: ["extension"], sort: (a, b) => (extra(b).threat_score || 0) - (extra(a).threat_score || 0), columns: [
+    ["Risk", r => level(extra(r).threat_score), 6.5], ["Name", r => r.title, 0, { main: true }], ["Version", from("version"), 7, quiet],
+    ["May do", r => [].concat(extra(r).flagged_permissions || []).join(", "), 0, quiet], BROWSER] },
+  storage: { title: "Site storage", types: ["localstorage", "indexeddb"], flag: "--localstorage", columns: [
+    ["Site", r => r.url, 0, { main: true }], ["Name", r => r.title, 0], ["Kind", r => r.artifact === "indexeddb" ? "Database" : "Value", 6, quiet], ["Size", r => size(extra(r).size_bytes), 6, { num: true, wide: true }], BROWSER] },
+  favicons: { title: "Site icons", types: ["ghost_visit", "favicon"], flag: "--favicons",
+    note: "A page with an icon but no history entry is a lead. History may have been cleared, or it may simply have expired.", columns: [
+      ["Page", r => r.url, 0, { path: true }], ["In history", r => r.artifact === "ghost_visit" ? "No entry" : "", 7], ["Icon", r => extra(r).icon_url || r.title || "", 0, { ...quiet, path: true }], BROWSER, WHEN] },
+  cache: { title: "Cache", types: ["cache"], flag: "--cache", columns: [ADDRESS, ["Type", r => extra(r).content_type || extra(r).mime || "", 9, quiet],
+    ["Size", r => size(extra(r).size || extra(r).content_length), 6, { num: true, wide: true }], ["Answer", r => text(extra(r).response_code || extra(r).status), 5, { num: true, wide: true }], BROWSER, WHEN] },
+  recovered: { title: "Carved records", types: ["carved_record", "carved_data"], flag: "--recover",
+    note: "Pieces found in spare parts of the database files. They may still be live data, so check them against the live tables.", columns: [
+      ["Found", r => r.url || r.title, 0, { path: true }], ["Title", r => r.url ? r.title : "", 0, quiet], ["Found in", from("source"), 9, quiet], BROWSER] },
+  prefs: { title: "Browser settings", types: ["preference"], flag: "--prefs", columns: [["Setting", r => words(r.title), 0, { main: true }], ["Value", r => r.url, 0, { path: true }], BROWSER] },
+  fingerprint: { title: "Fingerprint", types: ["fingerprint"], flag: "--fingerprint", note: "What makes each browser easy to recognise. 100 is one of a kind.", columns: [
+    ["Browser", r => r.browser, 7, { main: true }], ["Profile", r => fileName(r.profile) || "Default", 8, quiet], ["Introduces itself as", from("user_agent"), 0, { path: true }], ["Score", r => text(extra(r).uniqueness_score), 5, { num: true }]] },
+  network: { title: "Network", types: ["wifi_profile", "network_interface", "dns_cache", "arp_entry"], flag: "--network", columns: [
+    ["Kind", kindOf, 9.5], ["Name", r => r.title, 0, { main: true }], ["Address", r => r.url, 0, { path: true }],
+    ["Details", r => extra(r).authentication || extra(r).type || extra(r).record_type || "", 9, quiet]] },
+  windows: { title: "Windows files", types: ["prefetch", "jump_list", "lnk_file", "recycle_bin"], flag: "--windows-artifacts", columns: [
+    ["Kind", kindOf, 8], ["Name", r => r.title, 0, { main: true }], ["Path", r => r.url, 0, { path: true }], WHEN] },
+  other: { title: "Other records", types: [], columns: [["Title", r => r.title || "No title", 0, { main: true }], ["Kind", kindOf, 9.5, quiet], ADDRESS, BROWSER, WHEN] },
+};
+
+const PLACES = [
+  { name: "Overview", icon: "layout-dashboard", views: ["overview"] },
+  { name: "Timeline", icon: "clock", views: ["timeline"] },
+  { name: "Threats", icon: "shield-alert", views: ["ioc", "antiforensics"] },
+  { name: "Browsing", icon: "history", views: ["history", "downloads", "search", "bookmarks", "sessions", "media", "engagement"] },
+  { name: "Accounts", icon: "key-round", views: ["credentials", "compromised", "cookies", "hijack", "cloud", "autofill", "pii"] },
+  { name: "Browser", icon: "puzzle", views: ["extensions", "storage", "favicons", "cache", "recovered", "prefs", "fingerprint"] },
+  { name: "Computer", icon: "monitor", views: ["network", "windows"] },
+  { name: "Other", icon: "archive", views: ["other"] },
+];
+
+const RESULTS = [["Title", r => (r.artifact === "download" ? fileName(r.title) : r.title) || "No title", 0, { main: true }], ["Kind", kindOf, 9.5, quiet], ADDRESS, BROWSER, WHEN];
+
+/* ---------- loading ---------- */
+
+async function load(path) {
+  let reply;
   try {
-    const res = await fetch(API + url, { headers: { "X-Frostveil-Token": TOKEN } });
-    if (res.status === 401) state.loadError = "This page needs the full link printed in the terminal where the dashboard was started. Copy it from there and open it again.";
-    else if (!res.ok) state.loadError = `The dashboard server answered with an error (${res.status}).`;
-    else return await res.json();
+    reply = await fetch("/api/" + path, { headers: { "X-Frostveil-Token": TOKEN } });
   } catch {
-    state.loadError = "The dashboard server is not answering. Check that it is still running in the terminal, then reload this page.";
+    throw new Error("The dashboard is not answering. Check that it is still running in the terminal, then reload this page.");
   }
-  return null;
+  if (reply.status === 401) throw new Error("This page needs the full link from the terminal where the dashboard was started. Copy it from there and open it again.");
+  if (!reply.ok) throw new Error(`The dashboard answered with an error (${reply.status}). The terminal says more.`);
+  return reply.json();
 }
 
-// ---- Navigation ----
-function setupNav() {
-  const toggle = document.getElementById("menu-toggle");
-  if (toggle) toggle.addEventListener("click", () => document.body.classList.toggle("menu-open"));
-  document.querySelectorAll(".nav-item").forEach(item => {
-    item.addEventListener("click", (e) => {
-      e.preventDefault();
-      const view = item.dataset.view;
-      document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
-      item.classList.add("active");
-      state.currentView = view;
-      state.search = null;
-      closeDetail();
-      document.body.classList.remove("menu-open");
-      location.hash = view;
-      renderCurrentView();
-    });
-  });
-  window.addEventListener("hashchange", () => {
-    const view = location.hash.slice(1);
-    if (view && view !== state.currentView && document.getElementById(`view-${view}`)) {
-      document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.view === view));
-      state.currentView = view;
-      state.search = null;
-      closeDetail();
-      renderCurrentView();
-    }
-  });
-  const start = location.hash.slice(1);
-  if (start && document.getElementById(`view-${start}`)) {
-    document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.view === start));
-    state.currentView = start;
-  }
-}
-
-function renderCurrentView() {
-  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-  const el = document.getElementById(`view-${state.currentView}`);
-  if (el) {
-    el.classList.add("active");
-    if (state.loading || state.loadError) {
-      el.innerHTML = `<div class="empty-state"><p>${escapeHtml(state.loadError || "Loading records...")}</p></div>`;
-      return;
-    }
-    const renderers = {
-      overview: renderOverview,
-      timeline: renderTimeline,
-      credentials: renderCredentials,
-      cookies: renderCookies,
-      history: renderHistory,
-      downloads: renderDownloads,
-      ioc: renderIOC,
-      extensions: renderExtensions,
-      network: renderNetwork,
-      sessions: renderSessions,
-      autofill: renderAutofill,
-      storage: renderStorage,
-      antiforensics: renderAntiForensics,
-      search: renderSearches,
-      recovered: renderRecovered,
-      favicons: renderFavicons,
-      cache: renderCache,
-      prefs: renderPreferences,
-      cloud: renderCloudAccounts,
-      pii: renderPII,
-      fingerprint: renderFingerprint,
-      hijack: renderSessionHijack,
-      media: renderMedia,
-      engagement: renderEngagement,
-      compromised: renderCompromised,
-      windows: renderWindows,
-    };
-    if (renderers[state.currentView]) {
-      renderers[state.currentView](el);
-    }
-  }
-}
-
-// ---- Search ----
-function setupSearch() {
-  const input = document.getElementById("global-search");
-  let debounce;
-  input.addEventListener("input", () => {
-    clearTimeout(debounce);
-    debounce = setTimeout(async () => {
-      const q = input.value.trim();
-      if (q.length < 2) {
-        if (state.search) { state.search = null; renderCurrentView(); }
-        return;
-      }
-      const results = await fetchJSON(`/api/search?q=${encodeURIComponent(q)}`);
-      if (input.value.trim() !== q) return;  // A newer search has started
-      state.search = { q, results: results || [] };
-      state.pages["search"] = 0;
-      state.currentView = "history";
-      document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
-      renderCurrentView();
-    }, 300);
-  });
-}
-
-// ---- Detail Panel ----
-function setupDetailPanel() {
-  document.getElementById("detail-close").addEventListener("click", closeDetail);
-}
-
-function openDetail(row) {
-  const panel = document.getElementById("detail-panel");
-  const body = document.getElementById("detail-body");
-  const title = document.getElementById("detail-title");
-
-  title.textContent = row.artifact?.toUpperCase() || "DETAIL";
-
-  let html = "";
-  const fields = [
-    ["Browser", row.browser],
-    ["Artifact", row.artifact],
-    ["Profile", row.profile],
-    ["URL", row.url, "url"],
-    ["Title", row.title],
-    ["Visit Count", row.visit_count],
-    ["Timestamp", row.visit_time_utc],
-  ];
-
-  for (const [label, value, cls] of fields) {
-    if (value !== null && value !== undefined && value !== "") {
-      html += `<div class="detail-field">
-        <div class="detail-field-label">${label}</div>
-        <div class="detail-field-value ${cls || ""}">${escapeHtml(String(value))}</div>
-      </div>`;
-    }
-  }
-
-  // Parse and display extra JSON
-  if (row.extra) {
-    try {
-      const extra = typeof row.extra === "string" ? JSON.parse(row.extra) : row.extra;
-      for (const [k, v] of Object.entries(extra)) {
-        const secret = (k === "password" || k === "value" || k === "card_number" || k === "match")
-          && v && !String(v).startsWith("<");
-        const cls = k === "password" ? "password" : "";
-        const displayVal = secret ? maskSecret(v) : escapeHtml(String(v));
-        html += `<div class="detail-field">
-          <div class="detail-field-label">${escapeHtml(k)}</div>
-          <div class="detail-field-value ${cls}">${displayVal}</div>
-        </div>`;
-      }
-    } catch {
-      html += `<div class="detail-field">
-        <div class="detail-field-label">Extra</div>
-        <div class="detail-field-value">${escapeHtml(row.extra)}</div>
-      </div>`;
-    }
-  }
-
-  body.innerHTML = html;
-  panel.classList.remove("hidden");
-}
-
-function closeDetail() {
-  document.getElementById("detail-panel").classList.add("hidden");
-}
-
-// Records and passwords stay in memory. The page holds only their number, so
-// stored text can never become part of the page's own code.
-const kept = [];
-
-function keep(value) {
-  return kept.push(value) - 1;
-}
-
-function opens(row) {
-  return `data-row="${keep(row)}" tabindex="0"`;
-}
-
-function maskSecret(value) {
-  // Session cookies, tokens and card numbers stay hidden until clicked, so they do not
-  // appear on screen during a review or screen share.
-  if (value === null || value === undefined || value === "") return "";
-  return maskedHtml(String(value));
-}
-
-function maskedHtml(secret) {
-  return `<span class="password-masked">********</span> <button type="button" class="pwd-toggle" data-secret="${keep(String(secret))}">show</button>`;
-}
-
-function setupClicks() {
-  document.addEventListener("click", (e) => {
-    const button = e.target.closest("[data-secret], [data-page], [data-export], [data-print]");
-    if (button) {
-      if (button.dataset.secret !== undefined) {
-        const span = button.previousElementSibling;
-        const hidden = button.textContent === "show";
-        span.textContent = hidden ? kept[button.dataset.secret] : "********";
-        button.textContent = hidden ? "hide" : "show";
-      } else if (button.dataset.page !== undefined) {
-        state.pages[button.dataset.view] = Number(button.dataset.page);
-        closeDetail();
-        renderCurrentView();
-      } else if (button.dataset.export) {
-        exportData(button.dataset.export);
-      } else {
-        window.print();
-      }
-      return;
-    }
-    const row = e.target.closest("[data-row]");
-    if (row) openDetail(kept[row.dataset.row]);
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.dataset?.row !== undefined) openDetail(kept[e.target.dataset.row]);
-  });
-}
-
-// ---- Utility functions ----
-function escapeHtml(s) {
-  const codes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-  return String(s ?? "").replace(/[&<>"']/g, c => codes[c]);
-}
-
-function emptyState(title, note) {
-  return `<div class="section-title">${escapeHtml(title)}</div><div class="empty-state"><p>${escapeHtml(note || "No records in this data file. This step may not have been run.")}</p></div>`;
-}
-
-function showCaseHeader() {
-  const meta = state.manifest?.metadata || state.summary?.metadata || {};
-  const host = meta.hostname || "";
-  const bar = document.getElementById("case-info");
-  if (bar) {
-    const file = state.manifest ? "" : "";
-    bar.textContent = [host, meta.acquired_utc ? formatTime(meta.acquired_utc) : ""].filter(Boolean).join("  \u00b7  ");
-  }
-  if (host) document.title = host + " - Frostveil";
-}
-
-// Views grouped by the artifact types they show, for the menu counts
-const VIEW_ARTIFACTS = {
-  credentials: ["credential"], cookies: ["cookie"], history: ["history"], downloads: ["download"],
-  extensions: ["extension"], sessions: ["session"], searches: ["search"], recovered: ["recovered_history", "recovered_data"],
-  favicons: ["favicon", "ghost_visit"], cache: ["cache"], prefs: ["preference"], cloud: ["cloud_account"],
-  pii: ["pii_finding"], fingerprint: ["fingerprint"], hijack: ["session_hijack"],
-  media: ["media_playback", "media_watchtime"], engagement: ["site_engagement"], compromised: ["compromised_credential"],
-  windows: ["prefetch", "jump_list", "lnk_file", "recycle_bin"], autofill: ["autofill", "credit_card", "address"],
-  storage: ["localstorage", "indexeddb"], antiforensics: ["anti_forensics"],
-};
-
-function markMenuCounts() {
-  const counts = {};
-  for (const r of state.artifacts) counts[r.artifact] = (counts[r.artifact] || 0) + 1;
-  document.querySelectorAll(".nav-item").forEach(item => {
-    const types = VIEW_ARTIFACTS[item.dataset.view];
-    if (!types) return;
-    const n = types.reduce((sum, t) => sum + (counts[t] || 0), 0);
-    item.classList.toggle("empty", n === 0);
-    let tag = item.querySelector(".nav-count");
-    if (!tag) { tag = document.createElement("span"); tag.className = "nav-count"; item.appendChild(tag); }
-    tag.textContent = n ? n.toLocaleString() : "";
-  });
-}
-
-function byArtifact(type) {
-  return state.artifacts.filter(r => r.artifact === type);
-}
-
-function severityClass(score) {
-  if (score >= 80) return "critical";
-  if (score >= 60) return "high";
-  if (score >= 40) return "medium";
-  if (score >= 20) return "low";
-  return "clean";
-}
-
-function truncate(s, len = 80) {
-  if (!s) return "";
-  s = String(s);
-  return s.length > len ? s.substring(0, len) + "..." : s;
-}
-
-function formatTime(ts) {
-  if (!ts) return "";
-  const text = String(ts);
-  const zoned = /[+-]\d\d:\d\d$|Z$/.test(text);
-  return escapeHtml(text.replace("T", " ").substring(0, 19) + (zoned ? " UTC" : ""));
-}
-
-function parseExtra(row) {
-  if (!row.extra) return {};
+async function loadCase() {
   try {
-    return typeof row.extra === "string" ? JSON.parse(row.extra) : row.extra;
-  } catch { return {}; }
+    const [rows, ioc, analysis, manifest, summary] = await Promise.all(["artifacts", "ioc", "analysis", "manifest", "summary"].map(load));
+    // One sort for every view: newest first, records without a time last
+    const time = r => String(r.visit_time_utc || "");
+    state.rows = (Array.isArray(rows) ? rows : []).sort((a, b) => time(a) < time(b) ? 1 : time(a) > time(b) ? -1 : 0);
+    for (const row of state.rows) (state.byType[row.artifact] = state.byType[row.artifact] || []).push(row);
+    Object.assign(state, { ioc, analysis, manifest, summary: summary || {} });
+    const claimed = new Set(Object.values(VIEWS).flatMap(view => view.types || []));
+    VIEWS.other.types = Object.keys(state.byType).filter(type => !claimed.has(type));
+  } catch (error) {
+    state.error = error.message;
+  }
+  viewRows.clear();  // the page was already drawn once, without records
+  state.loading = false;
 }
 
-// ---- Pagination helper ----
-function paginate(items, viewKey, page = 0) {
-  const start = page * PAGE_SIZE;
-  const end = start + PAGE_SIZE;
-  const totalPages = Math.ceil(items.length / PAGE_SIZE);
-  state.pages[viewKey] = page;
-
-  let paginationHtml = "";
-  if (totalPages > 1) {
-    paginationHtml = `<div class="pagination">
-      <button data-view="${escapeHtml(viewKey)}" data-page="${page - 1}" ${page === 0 ? "disabled" : ""}>&lt; Prev</button>
-      <span class="page-info">Page ${page + 1} of ${totalPages}</span>
-      <button data-view="${escapeHtml(viewKey)}" data-page="${page + 1}" ${page >= totalPages - 1 ? "disabled" : ""}>Next &gt;</button>
-    </div>`;
+const viewRows = new Map();
+function rowsOf(name) {
+  if (!viewRows.has(name)) {
+    const view = VIEWS[name];
+    const types = view.types || [];
+    let rows = types.length === 1 ? state.byType[types[0]] || [] : types.flatMap(type => state.byType[type] || []);
+    if (view.sort) rows = [...rows].sort(view.sort);
+    viewRows.set(name, rows);
   }
+  return viewRows.get(name);
+}
 
-  return {
-    items: items.slice(start, end),
-    pagination: paginationHtml,
-    total: items.length,
+function findings() {
+  if (!state.ioc) return [];
+  const { critical_findings = [], high_findings = [], medium_findings = [], time_anomalies = [], exfiltration_indicators = [] } = state.ioc;
+  return [...critical_findings, ...high_findings, ...medium_findings, ...time_anomalies, ...exfiltration_indicators]
+    .sort((a, b) => (b.severity || 0) - (a.severity || 0));
+}
+
+function viewCount(name) {
+  if (name === "timeline") return state.rows.filter(r => r.visit_time_utc).length;
+  return name === "ioc" ? findings().length : rowsOf(name).length;
+}
+
+/* ---------- where we are: #view or #view/page. A search never goes into the address. ---------- */
+
+function here() {
+  const [name, page] = location.hash.slice(1).split("/");
+  const view = Object.hasOwn(VIEWS, name) ? name : "overview";
+  return { view, page: Math.max(0, (parseInt(page, 10) || 1) - 1), place: PLACES.find(p => p.views.includes(view)) };
+}
+
+const address = (view, page) => "#" + view + (page ? "/" + (page + 1) : "");
+const firstView = place => place.views.find(name => !VIEWS[name].types || rowsOf(name).length) || place.views[0];
+
+function goTo(page, focus) {
+  state.focus = focus || "";
+  if (state.query) { state.queryPage = page; render(); }
+  else if (location.hash === address(here().view, page)) render();
+  else location.hash = address(here().view, page);
+}
+
+function renderPlaces() {
+  const current = state.query ? null : here().place;
+  const link = (place, kind) => {
+    const n = place.views.reduce((sum, name) => sum + (VIEWS[name].types || name === "ioc" ? viewCount(name) : 0), 0);
+    return h("a", { class: kind, href: address(firstView(place)), "aria-current": place === current && "page" },
+      icon(place.icon, kind === "fr-menu-item"), h("span", null, place.name), n > 0 && h("span", { class: "fr-nav-count" }, count(n)));
   };
+  const more = PLACES.slice(4);
+  $("places").replaceChildren(...PLACES.map((place, i) => link(place, i < 4 ? "fr-nav-link" : "fr-nav-link fr-nav-extra")),
+    h("button", { type: "button", class: "fr-nav-link fr-nav-more", popovertarget: "more", "aria-current": more.includes(current) && "true" }, icon("ellipsis"), h("span", null, "More")));
+  $("more").replaceChildren(...more.map(place => link(place, "fr-menu-item")));
 }
 
-// ================================================================
-// VIEW RENDERERS
-// ================================================================
+const caseData = () => ({ ...(state.rows.find(r => r.hostname) || {}), ...(state.summary.metadata || {}) });
 
-// ---- Overview ----
-function renderOverview(el) {
-  const s = state.summary || {};
-  const ioc = state.ioc || {};
-  const analysis = state.analysis || {};
-  const meta = s.metadata || state.manifest?.metadata || {};
-  const types = s.artifact_types || {};
-  const browsers = s.browsers || {};
-  const privacy = analysis.privacy_exposure || {};
-  const domainIntel = analysis.domain_intel || {};
-  const credAnalysis = analysis.credential_analysis || {};
-
-  const riskScore = s.risk_score || 0;
-  const riskLevel = s.risk_level || "N/A";
-  const circumference = 2 * Math.PI * 34;
-  const offset = circumference - (riskScore / 100) * circumference;
-  const riskColor = riskScore >= 80 ? "var(--red)" : riskScore >= 60 ? "var(--orange)" : riskScore >= 40 ? "var(--yellow)" : "var(--green)";
-
-  const notRun = `<span class="dim" style="font-size:14px">Not checked</span>`;
-  const issues = state.manifest?.collection_issues || [];
-
-  let html = `
-    <div class="section-title">Dashboard Overview</div>
-    ${issues.length ? `<div class="card" style="border-color:var(--orange)">
-      <div class="card-header" style="color:var(--orange)">Results are incomplete: ${issues.length} source(s) could not be fully read</div>
-      ${issues.slice(0, 20).map(i => `<div style="margin-bottom:4px"><span class="sev medium">${escapeHtml(i.status)}</span>
-        <span class="mono" style="margin-left:8px;overflow-wrap:anywhere">${escapeHtml(i.source)}</span></div>`).join("")}
-      ${issues.length > 20 ? `<p class="dim">and ${issues.length - 20} more, listed in manifest.json</p>` : ""}
-    </div>` : ""}
-    <div class="metrics-grid">
-      <div class="metric">
-        <div class="metric-value accent">${(s.total_artifacts || 0).toLocaleString()}</div>
-        <div class="metric-label">Total Artifacts</div>
-      </div>
-      <div class="metric">
-        <div class="metric-value purple">${Object.keys(browsers).length}</div>
-        <div class="metric-label">Browsers</div>
-      </div>
-      <div class="metric">
-        <div class="metric-value ${riskScore >= 60 ? 'red' : ''}">${state.ioc ? escapeHtml(s.total_iocs || 0) : notRun}</div>
-        <div class="metric-label">IOCs Detected</div>
-      </div>
-      <div class="metric">
-        <div class="metric-value orange">${byArtifact("credential").length ? byArtifact("credential").length.toLocaleString() : `<span class="dim" style="font-size:14px">None read</span>`}</div>
-        <div class="metric-label">Credentials</div>
-      </div>
-      <div class="metric">
-        <div class="metric-value">${state.analysis ? escapeHtml((domainIntel.unique_domains || 0).toLocaleString()) : notRun}</div>
-        <div class="metric-label">Unique Domains</div>
-      </div>
-      <div class="metric">
-        <div class="metric-value ${(s.privacy_score || 0) >= 50 ? 'orange' : ''}">${state.analysis ? Math.round(s.privacy_score || 0) : notRun}</div>
-        <div class="metric-label">Privacy Exposure</div>
-      </div>
-    </div>
-
-    <div class="two-col">
-      <div>
-        ${!state.ioc ? `<div class="card"><div class="card-header">Threat Level: not checked</div>
-          <p class="dim">No threat scan was run for this case. Run again with <span class="mono">--ioc-scan</span>.</p></div>` : `<div class="risk-gauge">
-          <div class="gauge-ring">
-            <svg viewBox="0 0 80 80">
-              <circle class="track" cx="40" cy="40" r="34"/>
-              <circle class="fill" cx="40" cy="40" r="34"
-                stroke="${riskColor}"
-                stroke-dasharray="${circumference}"
-                stroke-dashoffset="${offset}"/>
-            </svg>
-            <div class="gauge-center" style="color:${riskColor}">${Number(riskScore)}</div>
-          </div>
-          <div class="gauge-info">
-            <h3>Threat Level: ${escapeHtml(riskLevel)}</h3>
-            <p>${escapeHtml(ioc.total_iocs || 0)} indicators found across ${escapeHtml(ioc.urls_scanned || 0)} URLs</p>
-          </div>
-        </div>`}
-
-        <div class="card">
-          <div class="card-header">Artifacts by Type</div>
-          <div class="bar-chart">
-            ${Object.entries(types).sort((a,b) => b[1]-a[1]).map(([type, count]) => {
-              const max = Math.max(...Object.values(types));
-              const pct = (count / max * 100).toFixed(1);
-              return `<div class="bar-row">
-                <span class="bar-label">${escapeHtml(type)}</span>
-                <div class="bar-track"><div class="bar-fill accent" style="width:${pct}%"></div></div>
-                <span class="bar-value">${count.toLocaleString()}</span>
-              </div>`;
-            }).join("")}
-          </div>
-        </div>
-      </div>
-
-      <div>
-        <div class="card">
-          <div class="card-header">System Information</div>
-          <table class="data-table">
-            <tr><td class="dim">Hostname</td><td class="mono">${escapeHtml(meta.hostname || "")}</td></tr>
-            <tr><td class="dim">Username</td><td class="mono">${escapeHtml(meta.username || "")}</td></tr>
-            <tr><td class="dim">OS</td><td class="mono">${escapeHtml(meta.os || "")}</td></tr>
-            <tr><td class="dim">Acquired</td><td class="mono">${escapeHtml(meta.acquired_utc || "")}</td></tr>
-            <tr><td class="dim">Browsers</td><td class="mono">${escapeHtml(Object.keys(browsers).join(", "))}</td></tr>
-          </table>
-        </div>
-
-        ${privacy.category_scores ? `<div class="card">
-          <div class="card-header">Privacy Exposure</div>
-          ${Object.entries(privacy.category_scores).map(([cat, n]) => [cat, Number(n) || 0]).sort((a,b) => b[1]-a[1]).map(([cat, score]) => {
-            const color = score >= 70 ? "var(--red)" : score >= 40 ? "var(--orange)" : "var(--green)";
-            return `<div class="exposure-bar">
-              <span class="exposure-label">${escapeHtml(cat.replace(/_/g, " "))}</span>
-              <div class="exposure-track"><div class="exposure-fill" style="width:${score}%;background:${color}"></div></div>
-              <span class="exposure-score" style="color:${color}">${score}</span>
-            </div>`;
-          }).join("")}
-          ${privacy.not_collected?.length ? `<p class="dim" style="margin-top:8px">Not collected: ${escapeHtml(privacy.not_collected.join(", ").replace(/_/g, " "))}</p>` : ""}
-        </div>` : ""}
-
-        <div class="card">
-          <div class="card-header">Browsers Detected</div>
-          <div class="bar-chart">
-            ${Object.entries(browsers).sort((a,b) => b[1]-a[1]).map(([browser, count]) => {
-              const max = Math.max(...Object.values(browsers));
-              const pct = (count / max * 100).toFixed(1);
-              return `<div class="bar-row">
-                <span class="bar-label">${escapeHtml(browser)}</span>
-                <div class="bar-track"><div class="bar-fill purple" style="width:${pct}%"></div></div>
-                <span class="bar-value">${count.toLocaleString()}</span>
-              </div>`;
-            }).join("")}
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-
-  html += `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;padding:12px">
-    <button data-export="json" class="btn">Export JSON</button>
-    <button data-export="csv" class="btn">Export CSV</button>
-    <button data-print="1" class="btn">Print Report</button>
-  </div>`;
-
-  el.innerHTML = html;
+function caseLine() {
+  const { hostname, acquired_utc } = caseData();
+  return [hostname, acquired_utc && `collected ${when(acquired_utc)} UTC`, state.summary.data_file].filter(Boolean).join(", ");
 }
 
-// ---- Timeline ----
-function renderTimeline(el) {
-  if (!state.artifacts.some(r => r.visit_time_utc)) { el.innerHTML = emptyState("Timeline"); return; }
-  const timed = state.artifacts
-    .filter(r => r.visit_time_utc)
-    .sort((a, b) => (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
+function head(title, note, ...end) {
+  return h("div", { class: "fr-head" }, h("div", null,
+    h("p", { class: "fr-small fr-faint" }, caseLine()), h("h1", { tabindex: "-1", id: "title" }, title), note && h("p", null, note)), end);
+}
 
-  const page = state.pages["timeline"] || 0;
-  const { items, pagination, total } = paginate(timed, "timeline", page);
+function tabs(place, view) {
+  return place.views.length > 1 && h("div", { class: "fr-tabs case-tabs", role: "group", "aria-label": place.name },
+    place.views.map(name => h("button", { type: "button", class: "fr-tab", "aria-pressed": String(name === view), onclick: () => { state.focus = "tab"; location.hash = address(name); } },
+      VIEWS[name].title, h("span", null, count(viewCount(name))))));
+}
 
-  let html = `<div class="section-title">Timeline <span class="count">${total.toLocaleString()} events</span></div>`;
+function render() {
+  const { view, page, place } = here();
+  closeDetails();
+  renderPlaces();
+  const name = state.query ? "Search" : VIEWS[view].title;
+  const { hostname } = caseData();
+  document.title = `${hostname ? hostname + ": " : ""}${name} - FrostVeil`;
+  let content;
+  if (state.loading) content = h("p", { class: "fr-busy", role: "status" }, "Opening the case");
+  else if (state.error) content = notice("danger", "The case could not be opened", h("p", null, state.error));
+  else if (state.query) content = searchView();
+  else if (view === "overview") content = overview();
+  else if (view === "timeline") content = timeline(page);
+  else if (view === "ioc") content = threats(place, page);
+  else content = listView(place, view, page);
+  $("page").className = "fr-page" + (view !== "overview" || state.query ? " fr-page-wide" : "");
+  $("page").replaceChildren(...[content].flat(Infinity).filter(Boolean));
+  $("scroll").scrollTop = 0;
+  const tab = $("page").querySelector(".fr-tab[aria-pressed=true]"), strip = tab?.parentElement;
+  if (strip) strip.scrollLeft += tab.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - tab.offsetWidth) / 2;
+  // Put the focus back where the person was working. The search field keeps it while typing.
+  const target = { tab: ".fr-tab[aria-pressed=true]", title: "#title" }[state.focus] || `[data-go="${state.focus}"]:not(:disabled)`;
+  if (state.focus) ($("page").querySelector(target) || $("page").querySelector("[data-go=page]"))?.focus({ preventScroll: true });
+  state.focus = "";
+  if (state.open >= 0) {
+    const tr = $("page").querySelector("tbody").children[state.open];
+    tr.click();
+    tr.scrollIntoView({ block: "center" });
+    if (!picked.box.open) tr.focus({ preventScroll: true });
+    state.open = -1;
+  }
+}
 
-  // Activity by hour chart
-  const hourCounts = new Array(24).fill(0);
-  timed.forEach(r => {
-    try { hourCounts[new Date(r.visit_time_utc).getUTCHours()]++; } catch(e) {}
+/* ---------- a table, its pages and the picked record ---------- */
+
+function empty(title, flag) {
+  return h("section", { class: "fr-panel" }, h("div", { class: "fr-empty" }, icon("search"), h("h3", null, title),
+    h("p", null, "Either there was nothing to find, or this step was not part of the run."),
+    flag && h("p", null, "To collect it, run FrostVeil with ", h("code", { class: "fr-code" }, flag))));
+}
+
+function table(rows, columns, page, label) {
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  page = Math.min(page, pages - 1);
+  const shown = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  // A narrow window has no room for an address beside a name. The details show it.
+  const named = columns.some(column => (column[3] || {}).main);
+  const hide = ([, , , o = {}]) => o.wide || (o.path && named);
+  const kind = column => (o => [o.num && "fr-num", hide(column) && "fr-hide-narrow", o.quiet && "fr-quiet", o.main && "fr-medium"].filter(Boolean).join(" ") || null)(column[3] || {});
+  const end = columns.filter(column => !hide(column)).pop();  // the last one that is always there
+  const first = page * PAGE_SIZE + 1, last = first + shown.length - 1;
+
+  const body = h("tbody", null, shown.map((row, i) => {
+    const tr = h("tr", { "aria-selected": "false", tabindex: i ? "-1" : "0", "aria-rowindex": first + i + 1 }, columns.map(column => {
+      const value = column[1](row);
+      return h("td", { class: kind(column), "data-end": column === end }, (column[3] || {}).path ? h("span", { class: "fr-path" }, value) : value instanceof Node ? value : text(value));
+    }));
+    tr.addEventListener("click", () => pick(tr, row));
+    tr.addEventListener("keydown", event => rowKeys(event, tr, row));
+    return tr;
+  }));
+
+  const jump = h("input", { class: "fr-field", type: "text", inputmode: "numeric", value: page + 1, "aria-label": `Page, of ${pages}`, "data-go": "page" });
+  jump.addEventListener("change", () => {
+    const wanted = parseInt(jump.value, 10);
+    if (wanted >= 1 && wanted <= pages) goTo(wanted - 1, "page"); else jump.value = page + 1;
   });
-  const maxHour = Math.max(...hourCounts, 1);
-  html += `<div class="card"><h3>Activity by Hour (UTC)</h3>`;
-  for (let h = 0; h < 24; h++) {
-    const pct = (hourCounts[h] / maxHour) * 100;
-    html += `<div style="display:flex;align-items:center;gap:6px;margin:2px 0">
-      <span class="mono dim" style="min-width:30px">${String(h).padStart(2,'0')}:00</span>
-      <div style="flex:1;background:var(--bg-tertiary);height:14px;border-radius:2px">
-        <div style="width:${pct}%;background:var(--blue);height:100%;border-radius:2px"></div>
-      </div>
-      <span class="dim" style="min-width:50px;text-align:right">${hourCounts[h].toLocaleString()}</span>
-    </div>`;
-  }
-  html += `</div>`;
-
-  // Activity by day chart
-  const dayCounts = {};
-  timed.forEach(r => {
-    try { const d = r.visit_time_utc.substring(0, 10); dayCounts[d] = (dayCounts[d] || 0) + 1; } catch(e) {}
-  });
-  const days = Object.keys(dayCounts).sort();
-  if (days.length > 1) {
-    const maxDay = Math.max(...Object.values(dayCounts), 1);
-    html += `<div class="card"><h3>Activity by Day</h3>`;
-    for (const d of days.slice(-60)) {  // Last 60 days
-      const pct = (dayCounts[d] / maxDay) * 100;
-      html += `<div style="display:flex;align-items:center;gap:6px;margin:1px 0">
-        <span class="mono dim" style="min-width:80px">${d}</span>
-        <div style="flex:1;background:var(--bg-tertiary);height:12px;border-radius:2px">
-          <div style="width:${pct}%;background:var(--cyan);height:100%;border-radius:2px"></div>
-        </div>
-        <span class="dim" style="min-width:50px;text-align:right">${dayCounts[d].toLocaleString()}</span>
-      </div>`;
-    }
-    html += `</div>`;
-  }
-
-  html += `<div class="timeline-container">`;
-  for (const row of items) {
-    const typeClass = row.artifact || "";
-    html += `<div class="timeline-entry" ${opens(row)}>
-      <span class="timeline-time">${formatTime(row.visit_time_utc)}</span>
-      <span class="timeline-type ${escapeHtml(typeClass)}">${escapeHtml(row.artifact)}</span>
-      <div class="timeline-content">
-        <div class="timeline-url">${escapeHtml(truncate(row.url, 120))}</div>
-        <div class="timeline-title">${escapeHtml(truncate(row.title, 80))}</div>
-      </div>
-    </div>`;
-  }
-  html += `</div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Credentials ----
-function renderCredentials(el) {
-  const creds = byArtifact("credential");
-  if (!creds.length) { el.innerHTML = emptyState("Saved Credentials"); return; }
-  const page = state.pages["credentials"] || 0;
-  const { items, pagination, total } = paginate(creds, "credentials", page);
-  const credAnalysis = state.analysis?.credential_analysis || {};
-
-  let html = `<div class="section-title">Saved Credentials <span class="count">${total} found</span></div>`;
-
-  if (Object.keys(credAnalysis.shared_usernames || {}).length) {
-    html += `<div class="card">
-      <div class="card-header">Same username on several sites</div>
-      <p style="color:var(--text);margin-bottom:8px">This says nothing about the passwords. Run <span class="mono">--password-audit</span> to compare them.</p>
-      ${Object.entries(credAnalysis.shared_usernames).map(([user, domains]) =>
-        `<div style="margin-bottom:4px"><span class="mono" style="color:var(--orange)">${escapeHtml(user)}</span>
-         <span class="dim"> used on: ${domains.map(d => escapeHtml(d)).join(", ")}</span></div>`
-      ).join("")}
-    </div>`;
-  }
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr>
-      <th>Browser</th><th>URL</th><th>Username</th><th>Password</th><th>Last Used</th><th>Count</th>
-    </tr></thead><tbody>`;
-
-  for (const row of items) {
-    const extra = parseExtra(row);
-    const pwd = extra.password || "";
-    const pwdDisplay = pwd && !pwd.startsWith("<")
-      ? `${maskedHtml(pwd)}`
-      : `<span class="dim">${escapeHtml(pwd)}</span>`;
-
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 50))}</td>
-      <td class="mono">${escapeHtml(row.title)}</td>
-      <td>${pwdDisplay}</td>
-      <td class="dim">${formatTime(row.visit_time_utc)}</td>
-      <td class="mono">${escapeHtml(row.visit_count || "")}</td>
-    </tr>`;
-  }
-
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Cookies ----
-function renderCookies(el) {
-  const cookies = byArtifact("cookie");
-  if (!cookies.length) { el.innerHTML = emptyState("Cookies"); return; }
-  const page = state.pages["cookies"] || 0;
-  const { items, pagination, total } = paginate(cookies, "cookies", page);
-
-  let html = `<div class="section-title">Cookies <span class="count">${total.toLocaleString()}</span></div>`;
-  html += `<div class="card"><table class="data-table">
-    <thead><tr>
-      <th>Host</th><th>Name</th><th>Value</th><th>Class</th><th>Secure</th><th>HttpOnly</th><th>Last Access</th>
-    </tr></thead><tbody>`;
-
-  for (const row of items) {
-    const extra = parseExtra(row);
-    const cls = extra.classification || "";
-    const clsClass = cls === "tracking" ? "sev medium" : cls === "session/auth" ? "sev high" : "";
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="url">${escapeHtml(truncate(row.url, 40))}</td>
-      <td class="mono">${escapeHtml(truncate(row.title, 30))}</td>
-      <td class="dim">${cls === "session/auth" ? maskSecret(extra.value) : escapeHtml(truncate(extra.value || "", 40))}</td>
-      <td><span class="${clsClass}">${escapeHtml(cls)}</span></td>
-      <td class="mono">${extra.secure ? "Y" : ""}</td>
-      <td class="mono">${extra.httponly ? "Y" : ""}</td>
-      <td class="dim">${formatTime(row.visit_time_utc)}</td>
-    </tr>`;
-  }
-
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- History ----
-function renderHistory(el) {
-  if (state.search) {
-    const { q, results } = state.search;
-    // The server stops at 200 matches
-    const title = results.length >= 200 ? `First 200 matches for "${q}"` : `Matches for "${q}"`;
-    renderFilteredTable(el, results, "search", title, ["browser", "artifact", "url", "title", "visit_time_utc"]);
-    return;
-  }
-  const hist = byArtifact("history").sort((a, b) =>
-    (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
-  renderFilteredTable(el, hist, "history", "Browsing History", ["browser", "url", "title", "visit_count", "visit_time_utc"]);
-}
-
-function renderFilteredTable(el, rows, viewKey, title, columns) {
-  if (!rows.length) { el.innerHTML = emptyState(title); return; }
-  const page = state.pages[viewKey] || 0;
-  const { items, pagination, total } = paginate(rows, viewKey, page);
-
-  let html = `<div class="section-title">${escapeHtml(title)} <span class="count">${total.toLocaleString()}</span></div>`;
-  html += `<div class="card"><table class="data-table">
-    <thead><tr>${columns.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>`;
-
-  for (const row of items) {
-    html += `<tr class="clickable" ${opens(row)}>`;
-    for (const col of columns) {
-      let val = row[col];
-      let cls = "";
-      if (col === "url") cls = "url";
-      else if (col === "visit_time_utc") { cls = "dim"; val = formatTime(val); }
-      else if (col === "visit_count") cls = "mono";
-      else if (col === "browser") cls = "mono";
-      html += `<td class="${cls}">${escapeHtml(truncate(String(val || ""), 80))}</td>`;
-    }
-    html += `</tr>`;
-  }
-
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Downloads ----
-function renderDownloads(el) {
-  if (!byArtifact("download").length) { el.innerHTML = emptyState("Downloads"); return; }
-  const dls = byArtifact("download").sort((a, b) =>
-    (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
-  const page = state.pages["downloads"] || 0;
-  const { items, pagination, total } = paginate(dls, "downloads", page);
-  const dlAnalysis = state.analysis?.download_analysis || {};
-
-  let html = `<div class="section-title">Downloads <span class="count">${total.toLocaleString()}</span></div>`;
-
-  if (dlAnalysis.high_risk_count > 0) {
-    html += `<div class="card" style="border-color:var(--orange)">
-      <div class="card-header" style="color:var(--orange)">Risky Downloads: ${escapeHtml(dlAnalysis.high_risk_count)}</div>
-      <table class="data-table"><thead><tr><th>File</th><th>Ext</th><th>Risk</th><th>Source</th></tr></thead><tbody>`;
-    for (const d of (dlAnalysis.risky_downloads || []).filter(d => d.risk_score >= 70).slice(0, 15)) {
-      html += `<tr>
-        <td class="mono">${escapeHtml(truncate(d.file, 50))}</td>
-        <td><span class="sev ${severityClass(d.risk_score)}">${escapeHtml(d.extension)}</span></td>
-        <td class="mono">${escapeHtml(d.risk_score)}</td>
-        <td class="url">${escapeHtml(truncate(d.source, 60))}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Browser</th><th>Source URL</th><th>Target Path</th><th>Time</th></tr></thead><tbody>`;
-  for (const row of items) {
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 60))}</td>
-      <td class="mono">${escapeHtml(truncate(row.title, 50))}</td>
-      <td class="dim">${formatTime(row.visit_time_utc)}</td>
-    </tr>`;
-  }
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- IOC / Threats ----
-function renderIOC(el) {
-  const ioc = state.ioc;
-  if (!ioc) {
-    el.innerHTML = `<div class="empty-state"><div class="icon">[!]</div>
-      <p>No IOC scan data. Run with --ioc-scan flag.</p></div>`;
-    return;
-  }
-
-  const riskScore = ioc.overall_risk_score || 0;
-  const riskLevel = ioc.overall_risk_level || "N/A";
-  const circumference = 2 * Math.PI * 34;
-  const offset = circumference - (riskScore / 100) * circumference;
-  const riskColor = riskScore >= 80 ? "var(--red)" : riskScore >= 60 ? "var(--orange)" : riskScore >= 40 ? "var(--yellow)" : "var(--green)";
-
-  let html = `<div class="section-title">Threat Intelligence <span class="count">${escapeHtml(ioc.total_iocs || 0)} IOCs</span></div>`;
-
-  html += `<div class="risk-gauge">
-    <div class="gauge-ring">
-      <svg viewBox="0 0 80 80">
-        <circle class="track" cx="40" cy="40" r="34"/>
-        <circle class="fill" cx="40" cy="40" r="34" stroke="${riskColor}"
-          stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"/>
-      </svg>
-      <div class="gauge-center" style="color:${riskColor}">${Number(riskScore)}</div>
-    </div>
-    <div class="gauge-info">
-      <h3>Overall Risk: ${escapeHtml(riskLevel)}</h3>
-      <p>${escapeHtml(ioc.urls_scanned?.toLocaleString() || 0)} URLs scanned</p>
-    </div>
-  </div>`;
-
-  // Critical findings
-  const critical = ioc.critical_findings || [];
-  if (critical.length > 0) {
-    html += `<div class="card" style="border-color:var(--red)">
-      <div class="card-header" style="color:var(--red)">Critical Findings (${critical.length})</div>
-      <table class="data-table"><thead><tr><th>Type</th><th>Severity</th><th>URL</th><th>Detail</th></tr></thead><tbody>`;
-    for (const f of critical.slice(0, 30)) {
-      html += `<tr>
-        <td><span class="sev critical">${escapeHtml(f.type)}</span></td>
-        <td class="mono">${escapeHtml(f.severity)}</td>
-        <td class="url">${escapeHtml(truncate(f.url || "", 60))}</td>
-        <td class="dim">${escapeHtml(truncate(f.detail || "", 50))}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // High findings
-  const high = ioc.high_findings || [];
-  if (high.length > 0) {
-    html += `<div class="card" style="border-color:var(--orange)">
-      <div class="card-header" style="color:var(--orange)">High Severity (${high.length})</div>
-      <table class="data-table"><thead><tr><th>Type</th><th>Severity</th><th>URL</th></tr></thead><tbody>`;
-    for (const f of high.slice(0, 20)) {
-      html += `<tr>
-        <td><span class="sev high">${escapeHtml(f.type)}</span></td>
-        <td class="mono">${escapeHtml(f.severity)}</td>
-        <td class="url">${escapeHtml(truncate(f.url || "", 80))}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // Medium findings
-  const medium = ioc.medium_findings || [];
-  if (medium.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">Medium Severity (${medium.length})</div>
-      <table class="data-table"><thead><tr><th>Type</th><th>Severity</th><th>URL</th></tr></thead><tbody>`;
-    for (const f of medium.slice(0, 20)) {
-      html += `<tr>
-        <td><span class="sev medium">${escapeHtml(f.type)}</span></td>
-        <td class="mono">${escapeHtml(f.severity)}</td>
-        <td class="url">${escapeHtml(truncate(f.url || "", 80))}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // Time anomalies
-  const anomalies = ioc.time_anomalies || [];
-  if (anomalies.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">Behavioral Anomalies</div>`;
-    for (const a of anomalies) {
-      html += `<div style="margin-bottom:8px">
-        <span class="sev ${severityClass(a.severity)}">${escapeHtml(a.type)}</span>
-        <span class="dim" style="margin-left:8px">${escapeHtml(a.detail || "")}</span>
-      </div>`;
-    }
-    html += `</div>`;
-  }
-
-  // Exfiltration
-  const exfil = ioc.exfiltration_indicators || [];
-  if (exfil.length > 0) {
-    html += `<div class="card" style="border-color:var(--red)">
-      <div class="card-header" style="color:var(--red)">Data Exfiltration Indicators</div>`;
-    for (const e of exfil) {
-      html += `<div style="margin-bottom:6px">
-        <span class="sev ${severityClass(e.severity)}">${escapeHtml(e.severity)}</span>
-        <span style="margin-left:8px">${escapeHtml(e.detail || "")}</span>
-      </div>`;
-    }
-    html += `</div>`;
-  }
-
-  el.innerHTML = html;
-}
-
-// ---- Extensions ----
-function renderExtensions(el) {
-  const exts = byArtifact("extension");
-  if (!exts.length) { el.innerHTML = emptyState("Browser Extensions"); return; }
-  const page = state.pages["extensions"] || 0;
-  const { items, pagination, total } = paginate(exts, "extensions", page);
-
-  let html = `<div class="section-title">Browser Extensions <span class="count">${total}</span></div>`;
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Browser</th><th>Name</th><th>Version</th><th>Threat</th><th>Risk</th><th>Flagged</th></tr></thead><tbody>`;
-
-  for (const row of items) {
-    const extra = parseExtra(row);
-    const threat = extra.threat_score || 0;
-    const risk = extra.risk_level || "";
-    const flagged = (extra.flagged_permissions || []).join(", ");
-
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td>${escapeHtml(truncate(row.title, 40))}</td>
-      <td class="mono dim">${escapeHtml(extra.version || "")}</td>
-      <td class="mono">${escapeHtml(threat)}</td>
-      <td><span class="sev ${severityClass(threat)}">${escapeHtml(risk)}</span></td>
-      <td class="dim" style="max-width:300px">${escapeHtml(truncate(flagged, 60))}</td>
-    </tr>`;
-  }
-
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Network ----
-function renderNetwork(el) {
-  const wifi = byArtifact("wifi_profile");
-  const dns = byArtifact("dns_cache");
-  const arp = byArtifact("arp_entry");
-  const ifaces = byArtifact("network_interface");
-
-  let html = `<div class="section-title">Network Reconnaissance</div>`;
-
-  if (wifi.length === 0 && dns.length === 0 && arp.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[@]</div>
-      <p>No network data. Run with --network flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  // WiFi profiles
-  if (wifi.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">WiFi Profiles (${wifi.length})</div>
-      <table class="data-table"><thead><tr><th>SSID</th><th>Password</th><th>Auth</th></tr></thead><tbody>`;
-    for (const row of wifi) {
-      const extra = parseExtra(row);
-      const pwd = extra.password || "";
-      const pwdDisplay = pwd && pwd !== "<keychain_protected>"
-        ? `${maskedHtml(pwd)}`
-        : `<span class="dim">${escapeHtml(pwd)}</span>`;
-      html += `<tr>
-        <td class="mono">${escapeHtml(row.title)}</td>
-        <td>${pwdDisplay}</td>
-        <td class="dim">${escapeHtml(extra.authentication || "")}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // Network interfaces
-  if (ifaces.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">Network Interfaces (${ifaces.length})</div>
-      <table class="data-table"><thead><tr><th>Adapter</th><th>Address</th><th>Type</th></tr></thead><tbody>`;
-    for (const row of ifaces) {
-      const extra = parseExtra(row);
-      html += `<tr>
-        <td>${escapeHtml(row.title)}</td>
-        <td class="mono">${escapeHtml(row.url)}</td>
-        <td class="dim">${escapeHtml(extra.type || "")}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // DNS cache
-  if (dns.length > 0) {
-    const dnsPage = state.pages["dns"] || 0;
-    const dnsP = paginate(dns, "dns", dnsPage);
-    html += `<div class="card">
-      <div class="card-header">DNS Cache (${dns.length})</div>
-      <table class="data-table"><thead><tr><th>Domain</th><th>IP</th></tr></thead><tbody>`;
-    for (const row of dnsP.items) {
-      html += `<tr><td class="url">${escapeHtml(row.url)}</td><td class="mono">${escapeHtml(row.title)}</td></tr>`;
-    }
-    html += `</tbody></table>${dnsP.pagination}</div>`;
-  }
-
-  // ARP table
-  if (arp.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">ARP Table (${arp.length})</div>
-      <table class="data-table"><thead><tr><th>IP</th><th>MAC</th><th>Type</th></tr></thead><tbody>`;
-    for (const row of arp) {
-      const extra = parseExtra(row);
-      html += `<tr>
-        <td class="mono">${escapeHtml(row.url)}</td>
-        <td class="mono">${escapeHtml(row.title)}</td>
-        <td class="dim">${escapeHtml(extra.type || "")}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  el.innerHTML = html;
-}
-
-// ---- Sessions ----
-function renderSessions(el) {
-  const sess = byArtifact("session");
-  if (!sess.length) { el.innerHTML = emptyState("Sessions"); return; }
-  const page = state.pages["sessions"] || 0;
-  const { items, pagination, total } = paginate(sess, "sessions", page);
-  const sessAnalysis = state.analysis?.session_reconstruction || {};
-
-  let html = `<div class="section-title">Sessions <span class="count">${total.toLocaleString()}</span></div>`;
-
-  if (sessAnalysis.total_sessions) {
-    html += `<div class="metrics-grid">
-      <div class="metric"><div class="metric-value accent">${escapeHtml(sessAnalysis.total_sessions)}</div><div class="metric-label">Sessions</div></div>
-      <div class="metric"><div class="metric-value">${escapeHtml(sessAnalysis.avg_duration_minutes)}</div><div class="metric-label">Avg Duration (min)</div></div>
-      <div class="metric"><div class="metric-value">${escapeHtml(sessAnalysis.avg_pages_per_session)}</div><div class="metric-label">Avg Pages/Session</div></div>
-      <div class="metric"><div class="metric-value orange">${escapeHtml(sessAnalysis.longest_session_minutes)}</div><div class="metric-label">Longest (min)</div></div>
-    </div>
-    <p class="dim" style="margin-bottom:12px">Based on: ${escapeHtml(sessAnalysis.basis || "unknown")}</p>`;
-  }
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Browser</th><th>URL</th><th>Title</th><th>Source</th></tr></thead><tbody>`;
-  for (const row of items) {
-    const extra = parseExtra(row);
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 70))}</td>
-      <td>${escapeHtml(truncate(row.title, 40))}</td>
-      <td class="dim">${escapeHtml(extra.source_file || extra.source || extra.method || "")}</td>
-    </tr>`;
-  }
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Autofill ----
-function renderAutofill(el) {
-  const autofill = byArtifact("autofill");
-  const cards = byArtifact("credit_card");
-  const addresses = byArtifact("address");
-
-  let html = `<div class="section-title">Autofill Data</div>`;
-
-  if (autofill.length === 0 && cards.length === 0 && addresses.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[%]</div>
-      <p>No autofill data. Run with --autofill flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  // Credit cards
-  if (cards.length > 0) {
-    html += `<div class="card" style="border-color:var(--red)">
-      <div class="card-header" style="color:var(--red)">Credit Cards (${cards.length})</div>
-      <table class="data-table"><thead><tr><th>Name</th><th>Number</th><th>Expires</th><th>Uses</th></tr></thead><tbody>`;
-    for (const row of cards) {
-      const extra = parseExtra(row);
-      html += `<tr>
-        <td class="mono">${escapeHtml(row.title)}</td>
-        <td class="password">${escapeHtml(extra.card_number || "")}</td>
-        <td class="dim">${escapeHtml(extra.expiration || "")}</td>
-        <td class="mono">${escapeHtml(row.visit_count || "")}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // Addresses
-  if (addresses.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">Saved Addresses (${addresses.length})</div>
-      <table class="data-table"><thead><tr><th>Name</th><th>Address</th></tr></thead><tbody>`;
-    for (const row of addresses) {
-      const extra = parseExtra(row);
-      html += `<tr>
-        <td class="mono">${escapeHtml(row.title)}</td>
-        <td>${escapeHtml(extra.address || "")}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  // Autofill entries
-  if (autofill.length > 0) {
-    const afPage = state.pages["autofill"] || 0;
-    const afP = paginate(autofill, "autofill", afPage);
-    html += `<div class="card">
-      <div class="card-header">Form Autofill (${autofill.length})</div>
-      <table class="data-table"><thead><tr><th>Browser</th><th>Field</th><th>Count</th><th>Last Used</th></tr></thead><tbody>`;
-    for (const row of afP.items) {
-      html += `<tr class="clickable" ${opens(row)}>
-        <td class="mono">${escapeHtml(row.browser)}</td>
-        <td class="mono">${escapeHtml(truncate(row.title, 60))}</td>
-        <td class="mono">${escapeHtml(row.visit_count || "")}</td>
-        <td class="dim">${formatTime(row.visit_time_utc)}</td>
-      </tr>`;
-    }
-    html += `</tbody></table>${afP.pagination}</div>`;
-  }
-
-  el.innerHTML = html;
-}
-
-// ---- Storage ----
-function renderStorage(el) {
-  const ls = byArtifact("localstorage");
-  const idb = byArtifact("indexeddb");
-
-  let html = `<div class="section-title">Web Storage</div>`;
-
-  if (ls.length === 0 && idb.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[&]</div>
-      <p>No storage data. Run with --localstorage flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  if (idb.length > 0) {
-    html += `<div class="card">
-      <div class="card-header">IndexedDB Databases (${idb.length})</div>
-      <table class="data-table"><thead><tr><th>Origin</th><th>Database</th><th>Size</th></tr></thead><tbody>`;
-    for (const row of idb) {
-      const extra = parseExtra(row);
-      const size = extra.size_bytes ? `${(extra.size_bytes / 1024).toFixed(1)} KB` : "";
-      html += `<tr>
-        <td class="url">${escapeHtml(truncate(row.url, 50))}</td>
-        <td class="mono">${escapeHtml(truncate(row.title, 40))}</td>
-        <td class="dim">${size}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  if (ls.length > 0) {
-    const lsPage = state.pages["storage"] || 0;
-    const lsP = paginate(ls, "storage", lsPage);
-    html += `<div class="card">
-      <div class="card-header">LocalStorage (${ls.length})</div>
-      <table class="data-table"><thead><tr><th>Origin</th><th>Key</th><th>Value</th></tr></thead><tbody>`;
-    for (const row of lsP.items) {
-      const extra = parseExtra(row);
-      html += `<tr class="clickable" ${opens(row)}>
-        <td class="url">${escapeHtml(truncate(row.url, 40))}</td>
-        <td class="mono">${escapeHtml(truncate(row.title, 30))}</td>
-        <td class="dim">${escapeHtml(truncate(extra.value || "", 50))}</td>
-      </tr>`;
-    }
-    html += `</tbody></table>${lsP.pagination}</div>`;
-  }
-
-  el.innerHTML = html;
-}
-
-// ---- Anti-Forensics ----
-function renderAntiForensics(el) {
-  const af = byArtifact("anti_forensics");
-
-  let html = `<div class="section-title">Anti-Forensics Detection <span class="count">${af.length} findings</span></div>`;
-
-  if (af.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[?]</div>
-      <p>No anti-forensics data. Run with --anti-forensics flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  for (const row of af) {
-    const extra = parseExtra(row);
-    const severity = extra.severity || 0;
-    const sevClass = severityClass(severity);
-
-    html += `<div class="card" style="border-left:3px solid var(--${severity >= 70 ? 'red' : severity >= 40 ? 'orange' : 'yellow'})">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <span class="mono" style="font-size:13px;font-weight:600">${escapeHtml(row.title)}</span>
-        <span class="sev ${sevClass}">Severity: ${escapeHtml(severity)}</span>
-      </div>
-      <p style="margin-bottom:6px">${escapeHtml(extra.detail || "")}</p>
-      <div class="dim" style="font-size:11px">
-        <span>Browser: ${escapeHtml(row.browser)}</span>
-        ${row.visit_time_utc ? `<span style="margin-left:12px">Time: ${formatTime(row.visit_time_utc)}</span>` : ""}
-        ${extra.type ? `<span style="margin-left:12px">Type: ${escapeHtml(extra.type)}</span>` : ""}
-      </div>
-    </div>`;
-  }
-
-  el.innerHTML = html;
-}
-
-// ---- Searches ----
-function renderSearches(el) {
-  const searches = byArtifact("search").sort((a, b) =>
-    (b.visit_time_utc || "").localeCompare(a.visit_time_utc || ""));
-  if (!searches.length) { el.innerHTML = emptyState("Search History"); return; }
-  const page = state.pages["searches"] || 0;
-  const { items, pagination, total } = paginate(searches, "searches", page);
-
-  let html = `<div class="section-title">Search History <span class="count">${total.toLocaleString()}</span></div>`;
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Browser</th><th>Search Term</th><th>Engine</th><th>URL</th><th>Count</th><th>Time</th></tr></thead><tbody>`;
-
-  for (const row of items) {
-    const extra = parseExtra(row);
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td style="font-weight:500">${escapeHtml(truncate(row.title, 50))}</td>
-      <td class="dim">${escapeHtml(extra.search_engine || extra.field_name || "")}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 50))}</td>
-      <td class="mono">${escapeHtml(row.visit_count || "")}</td>
-      <td class="dim">${formatTime(row.visit_time_utc)}</td>
-    </tr>`;
-  }
-
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Recovered (WAL/Deleted) ----
-function renderRecovered(el) {
-  const recovered = state.artifacts.filter(r => r.artifact === "carved_record" || r.artifact === "carved_data");
-  const page = state.pages["recovered"] || 0;
-  const { items, pagination, total } = paginate(recovered, "recovered", page);
-
-  let html = `<div class="section-title">Recovered / Deleted Records <span class="count">${total.toLocaleString()}</span></div>`;
-
-  if (recovered.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[^]</div>
-      <p>No recovered records. Run with <span class="mono">--recover</span> flag to scan WAL files, freelists, and unallocated pages.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Browser</th><th>URL</th><th>Source</th><th>Method</th></tr></thead><tbody>`;
-
-  for (const row of items) {
-    const extra = parseExtra(row);
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 70))}</td>
-      <td class="dim">${escapeHtml(extra.source || "")}</td>
-      <td class="dim">${escapeHtml(extra.method || extra.recovery_method || "")}</td>
-    </tr>`;
-  }
-
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Favicons (Ghost Visits) ----
-function renderFavicons(el) {
-  const favicons = byArtifact("favicon");
-  const ghosts = byArtifact("ghost_visit");
-  const ghostKeys = new Set(ghosts.map(r => JSON.stringify([r.browser, r.profile, r.url])));
-
-  let html = `<div class="section-title">Favicon Forensics <span class="count">${favicons.length.toLocaleString()}</span></div>`;
-
-  if (favicons.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[i]</div>
-      <p>No favicon data. Run with <span class="mono">--favicons</span> flag to extract favicons and detect ghost visits.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  if (ghosts.length > 0) {
-    html += `<div class="card" style="border-left:3px solid var(--red)">
-      <div class="card-header" style="color:var(--red)">Site icons without matching history: ${ghosts.length}</div>
-      <p class="dim" style="margin:6px 0">The browser kept an icon for these pages, but has no history entry for them. History may have been cleared, or it may simply have expired. This alone does not prove deletion.</p>
-      <table class="data-table"><thead><tr><th>URL</th><th>Icon URL</th><th>Browser</th></tr></thead><tbody>`;
-    for (const row of ghosts.slice(0, 50)) {
-      const extra = parseExtra(row);
-      html += `<tr>
-        <td class="url">${escapeHtml(truncate(row.url, 60))}</td>
-        <td class="dim">${escapeHtml(truncate(extra.icon_url || row.title || "", 40))}</td>
-        <td class="mono">${escapeHtml(row.browser)}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  const page = state.pages["favicons"] || 0;
-  const fp = paginate(favicons, "favicons", page);
-  html += `<div class="card">
-    <div class="card-header">All Favicons (${favicons.length})</div>
-    <table class="data-table"><thead><tr><th>Browser</th><th>Page URL</th><th>Icon URL</th><th>In history?</th></tr></thead><tbody>`;
-  for (const row of fp.items) {
-    const extra = parseExtra(row);
-    const isGhost = ghostKeys.has(JSON.stringify([row.browser, row.profile, row.url]));
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 50))}</td>
-      <td class="dim">${escapeHtml(truncate(extra.icon_url || row.title || "", 40))}</td>
-      <td>${isGhost ? '<span class="sev medium">No</span>' : ""}</td>
-    </tr>`;
-  }
-  html += `</tbody></table>${fp.pagination}</div>`;
-  el.innerHTML = html;
-}
-
-// ---- Cache ----
-function renderCache(el) {
-  const cache = byArtifact("cache");
-  const page = state.pages["cache"] || 0;
-  const { items, pagination, total } = paginate(cache, "cache", page);
-
-  let html = `<div class="section-title">Browser Cache <span class="count">${total.toLocaleString()}</span></div>`;
-
-  if (cache.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[c]</div>
-      <p>No cache data. Run with <span class="mono">--cache</span> flag to parse Chromium Simple Cache and Firefox cache2.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  const types = {};
-  for (const row of cache) {
-    const extra = parseExtra(row);
-    const ct = extra.content_type || extra.mime || "unknown";
-    const base = ct.split("/")[0] || "other";
-    types[base] = (types[base] || 0) + 1;
-  }
-  html += `<div class="metrics-grid">
-    <div class="metric"><div class="metric-value accent">${total.toLocaleString()}</div><div class="metric-label">Cached Entries</div></div>
-    ${Object.entries(types).sort((a,b) => b[1]-a[1]).slice(0, 5).map(([t, c]) =>
-      `<div class="metric"><div class="metric-value">${c.toLocaleString()}</div><div class="metric-label">${escapeHtml(t)}</div></div>`
-    ).join("")}
-  </div>`;
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Browser</th><th>URL</th><th>Content-Type</th><th>Size</th><th>Status</th></tr></thead><tbody>`;
-  for (const row of items) {
-    const extra = parseExtra(row);
-    const size = extra.size || extra.content_length;
-    const sizeStr = size ? (size > 1024*1024 ? `${(size/1024/1024).toFixed(1)} MB` : size > 1024 ? `${(size/1024).toFixed(1)} KB` : `${Number(size)} B`) : "";
-    html += `<tr class="clickable" ${opens(row)}>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 60))}</td>
-      <td class="dim">${escapeHtml(extra.content_type || extra.mime || "")}</td>
-      <td class="mono">${sizeStr}</td>
-      <td class="mono">${escapeHtml(extra.response_code || extra.status || "")}</td>
-    </tr>`;
-  }
-  html += `</tbody></table></div>${pagination}`;
-  el.innerHTML = html;
-}
-
-// ---- Preferences ----
-function renderPreferences(el) {
-  const prefs = byArtifact("preference");
-
-  let html = `<div class="section-title">Browser Preferences <span class="count">${prefs.length}</span></div>`;
-
-  if (prefs.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[.]</div>
-      <p>No preference data. Run with <span class="mono">--prefs</span> flag to mine browser settings.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  const groups = {};
-  for (const row of prefs) {
-    const key = row.title || "unknown";
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(row);
-  }
-
-  const priorityOrder = [
-    "sync_account", "proxy_setting", "privacy_settings", "homepage",
-    "default_search_engine", "download_directory", "profile_name",
-    "always_private", "clear_on_shutdown", "do_not_track",
-    "geolocation_permission", "notification_permission",
-    "media_stream_camera_permission", "media_stream_mic_permission",
-  ];
-
-  const ordered = [
-    ...priorityOrder.filter(k => groups[k]),
-    ...Object.keys(groups).filter(k => !priorityOrder.includes(k)).sort(),
-  ];
-
-  for (const key of ordered) {
-    const rows = groups[key];
-    const label = key.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-    const isPrivacy = ["proxy_setting", "privacy_settings", "geolocation_permission",
-                        "notification_permission", "media_stream_camera_permission",
-                        "media_stream_mic_permission"].includes(key);
-
-    html += `<div class="card"${isPrivacy ? ' style="border-left:3px solid var(--orange)"' : ""}>
-      <div class="card-header">${escapeHtml(label)} (${rows.length})</div>
-      <table class="data-table"><thead><tr><th>Browser</th><th>Value</th><th>Detail</th></tr></thead><tbody>`;
-    for (const row of rows) {
-      const detail = row.extra || "";
-      html += `<tr class="clickable" ${opens(row)}>
-        <td class="mono">${escapeHtml(row.browser)}</td>
-        <td class="mono accent">${escapeHtml(truncate(row.url, 60))}</td>
-        <td class="dim">${escapeHtml(truncate(typeof detail === "string" ? detail : JSON.stringify(detail), 60))}</td>
-      </tr>`;
-    }
-    html += `</tbody></table></div>`;
-  }
-
-  el.innerHTML = html;
-}
-
-// ---- Cloud Accounts ----
-function renderCloudAccounts(el) {
-  const accounts = byArtifact("cloud_account");
-
-  let html = `<div class="section-title">Cloud Account Inventory <span class="count">${accounts.length}</span></div>`;
-
-  if (accounts.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[@]</div>
-      <p>No cloud accounts detected. Run with <span class="mono">--cloud-accounts</span> flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  const services = new Set(accounts.map(a => a.title));
-  const emails = new Set();
-  accounts.forEach(a => { if (a.url && a.url.includes("@")) a.url.split(", ").forEach(e => emails.add(e)); });
-  const activeSessions = accounts.filter(a => { const e = parseExtra(a); return e.has_active_session; });
-
-  html += `<div class="metrics-grid">
-    <div class="metric"><div class="metric-value accent">${services.size}</div><div class="metric-label">Services</div></div>
-    <div class="metric"><div class="metric-value">${emails.size}</div><div class="metric-label">Emails</div></div>
-    <div class="metric"><div class="metric-value orange">${activeSessions.length}</div><div class="metric-label">Active Sessions</div></div>
-    <div class="metric"><div class="metric-value">${accounts.length}</div><div class="metric-label">Total Accounts</div></div>
-  </div>`;
-
-  if (emails.size > 0) {
-    html += `<div class="card"><div class="card-header">Email Addresses</div>`;
-    for (const email of [...emails].sort()) {
-      html += `<div style="padding:3px 0"><span class="mono accent">${escapeHtml(email)}</span></div>`;
-    }
-    html += `</div>`;
-  }
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Service</th><th>Email / ID</th><th>Evidence</th><th>Active?</th><th>Browsers</th></tr></thead><tbody>`;
-  for (const row of accounts) {
-    const extra = parseExtra(row);
-    html += `<tr class="clickable" ${opens(row)}>
-      <td style="font-weight:600">${escapeHtml(row.title)}</td>
-      <td class="mono accent">${escapeHtml(truncate(row.url, 40))}</td>
-      <td class="mono">${escapeHtml(row.visit_count || 0)}</td>
-      <td>${extra.has_active_session ? '<span class="sev sev-high">ACTIVE</span>' : '<span class="dim">no</span>'}</td>
-      <td class="dim">${escapeHtml(row.browser)}</td>
-    </tr>`;
-  }
-  html += `</tbody></table></div>`;
-  el.innerHTML = html;
-}
-
-// ---- PII / Secrets ----
-function renderPII(el) {
-  const findings = byArtifact("pii_finding");
-
-  let html = `<div class="section-title">PII & Sensitive Data Scanner <span class="count">${findings.length} findings</span></div>`;
-
-  if (findings.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[!]</div>
-      <p>No PII/secrets detected. Run with <span class="mono">--pii-scan</span> flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  const sevCounts = { critical: 0, high: 0, medium: 0, low: 0 };
-  const catCounts = {};
-  for (const row of findings) {
-    const extra = parseExtra(row);
-    const sev = extra.severity || 0;
-    if (sev >= 90) sevCounts.critical++;
-    else if (sev >= 70) sevCounts.high++;
-    else if (sev >= 40) sevCounts.medium++;
-    else sevCounts.low++;
-    const cat = extra.category || "other";
-    catCounts[cat] = (catCounts[cat] || 0) + 1;
-  }
-
-  html += `<div class="metrics-grid">
-    <div class="metric"><div class="metric-value" style="color:var(--red)">${sevCounts.critical}</div><div class="metric-label">Critical</div></div>
-    <div class="metric"><div class="metric-value orange">${sevCounts.high}</div><div class="metric-label">High</div></div>
-    <div class="metric"><div class="metric-value" style="color:var(--yellow)">${sevCounts.medium}</div><div class="metric-label">Medium</div></div>
-    <div class="metric"><div class="metric-value green">${sevCounts.low}</div><div class="metric-label">Low</div></div>
-  </div>`;
-
-  html += `<div class="card"><div class="card-header">By Category</div>`;
-  for (const [cat, count] of Object.entries(catCounts).sort((a,b) => b[1]-a[1])) {
-    const color = cat === "secret" ? "var(--red)" : cat === "financial" ? "var(--orange)" : "var(--accent)";
-    html += `<div class="bar"><span class="bar-l">${escapeHtml(cat)}</span><div class="bar-t"><div class="bar-f" style="width:${count/findings.length*100}%;background:${color}"></div></div><span class="bar-v">${count}</span></div>`;
-  }
-  html += `</div>`;
-
-  const page = state.pages["pii"] || 0;
-  const fp = paginate(findings, "pii", page);
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Severity</th><th>Type</th><th>Match</th><th>Source</th><th>Browser</th></tr></thead><tbody>`;
-  for (const row of fp.items) {
-    const extra = parseExtra(row);
-    const sev = extra.severity || 0;
-    const sevClass = sev >= 90 ? "sev-crit" : sev >= 70 ? "sev-high" : sev >= 40 ? "sev-med" : "sev-low";
-    html += `<tr class="clickable" ${opens(row)}>
-      <td><span class="sev ${sevClass}">${escapeHtml(sev)}</span></td>
-      <td style="font-weight:500">${escapeHtml(extra.description || row.title)}</td>
-      <td class="mono password">${(extra.category === "secret" || extra.category === "financial") ? maskSecret(extra.match) : escapeHtml(truncate(extra.match || "", 40))}</td>
-      <td class="url dim">${escapeHtml(truncate(row.url, 40))}</td>
-      <td class="mono">${escapeHtml(row.browser)}</td>
-    </tr>`;
-  }
-  html += `</tbody></table>${fp.pagination}</div>`;
-  el.innerHTML = html;
-}
-
-// ---- Browser Fingerprint ----
-function renderFingerprint(el) {
-  const fps = byArtifact("fingerprint");
-
-  let html = `<div class="section-title">Browser Fingerprint Reconstruction <span class="count">${fps.length} profile(s)</span></div>`;
-
-  if (fps.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[#]</div>
-      <p>No fingerprint data. Run with <span class="mono">--fingerprint</span> flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  for (const row of fps) {
-    const extra = parseExtra(row);
-    const uniqueness = extra.uniqueness_score || 0;
-    const uColor = uniqueness >= 70 ? "var(--red)" : uniqueness >= 40 ? "var(--orange)" : "var(--green)";
-
-    html += `<div class="card" style="border-left:3px solid ${uColor}">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <span style="font-size:14px;font-weight:600">${escapeHtml(row.browser)} — ${escapeHtml(row.profile?.split(/[/\\\\]/).pop() || "Default")}</span>
-        <span class="mono" style="color:${uColor}">Uniqueness: ${escapeHtml(uniqueness)}/100</span>
-      </div>
-      <div class="mono dim" style="margin-bottom:8px">Hash: ${escapeHtml(row.url)}</div>
-      <table class="data-table">
-        <tr><td class="dim" style="width:180px">User-Agent</td><td class="mono">${escapeHtml(extra.user_agent || "unknown")}</td></tr>
-        <tr><td class="dim">Language</td><td class="mono">${escapeHtml(extra.language || "unknown")}</td></tr>
-        <tr><td class="dim">Timezone</td><td class="mono">${escapeHtml(extra.timezone || "unknown")}</td></tr>
-        <tr><td class="dim">Screen Resolution</td><td class="mono">${escapeHtml(extra.screen_resolution || "unknown")}</td></tr>
-        <tr><td class="dim">GPU / WebGL</td><td class="mono">${escapeHtml(extra.gpu || "unknown")}</td></tr>
-        <tr><td class="dim">Extensions</td><td class="mono">${escapeHtml(extra.extensions || 0)} installed</td></tr>
-        <tr><td class="dim">Do Not Track</td><td class="mono">${extra.do_not_track ? "enabled" : "disabled"}</td></tr>
-      </table>
-    </div>`;
-  }
-  el.innerHTML = html;
-}
-
-// ---- Session Hijack ----
-function renderSessionHijack(el) {
-  const sessions = byArtifact("session_hijack");
-
-  let html = `<div class="section-title">Session Hijack Analysis <span class="count">${sessions.length} high-value sessions</span></div>`;
-
-  if (sessions.length === 0) {
-    html += `<div class="empty-state"><div class="icon">[*]</div>
-      <p>No session data. Run with <span class="mono">--session-hijack</span> flag.</p></div>`;
-    el.innerHTML = html;
-    return;
-  }
-
-  const activeCount = sessions.filter(s => { const e = parseExtra(s); return !e.is_expired; }).length;
-  html += `<div class="metrics-grid">
-    <div class="metric"><div class="metric-value accent">${sessions.length}</div><div class="metric-label">High-Value Sessions</div></div>
-    <div class="metric"><div class="metric-value orange">${activeCount}</div><div class="metric-label">Potentially Active</div></div>
-  </div>`;
-
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Risk</th><th>Service</th><th>Domain</th><th>Cookie</th><th>Expires In</th><th>Flags</th></tr></thead><tbody>`;
-  for (const row of sessions) {
-    const extra = parseExtra(row);
-    const risk = extra.risk_score || 0;
-    const riskClass = risk >= 70 ? "sev-crit" : risk >= 50 ? "sev-high" : risk >= 30 ? "sev-med" : "sev-low";
-    const flags = [];
-    if (extra.secure) flags.push("Secure");
-    if (extra.httponly) flags.push("HttpOnly");
-    if (extra.samesite && extra.samesite !== "unset") flags.push(`SS:${extra.samesite}`);
-    const issues = (extra.security_issues || []).length;
-
-    html += `<tr class="clickable" ${opens(row)}>
-      <td><span class="sev ${riskClass}">${escapeHtml(risk)}</span></td>
-      <td style="font-weight:500">${escapeHtml(extra.service || "")}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 40))}</td>
-      <td class="mono">${escapeHtml(extra.cookie_name || "")}</td>
-      <td class="dim">${extra.is_expired ? '<span style="color:var(--red)">expired</span>' : escapeHtml(extra.expires_in || "unknown")}</td>
-      <td class="dim">${escapeHtml(flags.join(", "))}${issues ? ` <span style="color:var(--red)">(${issues} issues)</span>` : ""}</td>
-    </tr>`;
-  }
-  html += `</tbody></table></div>`;
-  el.innerHTML = html;
-}
-
-// ---- Export Helper ----
-function download(name, text, type) {
-  const blob = new Blob([text], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-function exportData(format) {
-  if (!state.artifacts.length) return;
-  if (format === "json") {
-    download("frostveil_export.json", JSON.stringify(state.artifacts, null, 2), "application/json");
-    return;
-  }
-  // Columns come from every record, not just the first
-  const keys = [...new Set(state.artifacts.flatMap(r => Object.keys(r)))];
-  const cell = (v) => {
-    if (v === null || v === undefined) v = "";
-    else if (typeof v === "object") v = JSON.stringify(v);
-    else v = String(v);
-    // Stop a spreadsheet from running a cell as a formula
-    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
-    return '"' + v.replace(/"/g, '""') + '"';
-  };
-  const rows = [keys.join(","), ...state.artifacts.map(r => keys.map(k => cell(r[k])).join(","))];
-  // A byte-order mark so Excel reads UTF-8 correctly
-  download("frostveil_export.csv", "\ufeff" + rows.join("\r\n"), "text/csv");
-}
-
-// ---- Media History ----
-function renderMedia(el) {
-  const rows = state.artifacts.filter(a => a.artifact === "media_playback" || a.artifact === "media_watchtime");
-  if (!rows.length) { el.innerHTML = '<div class="empty-state">No media history found</div>'; return; }
-  const playbacks = rows.filter(a => a.artifact === "media_playback");
-  const watchtime = rows.filter(a => a.artifact === "media_watchtime");
-
-  let html = `<div class="section-title">Media History <span class="count">${playbacks.length} playbacks</span></div>
-    <div class="metrics-grid">
-      <div class="metric"><div class="metric-value">${playbacks.length}</div><div class="metric-label">Playbacks</div></div>
-      <div class="metric"><div class="metric-value">${watchtime.length}</div><div class="metric-label">Origins Tracked</div></div>
-    </div>`;
-
-  html += `<div class="card"><h3>Recent Playbacks</h3><table class="data-table">
-    <thead><tr><th>Title</th><th>URL</th><th>Duration</th><th>Time</th></tr></thead><tbody>`;
-  const mp = paginate(playbacks, "media", state.pages["media"] || 0);
-  for (const row of mp.items) {
-    const extra = parseExtra(row);
-    const dur = extra.duration_ms ? `${(extra.duration_ms / 60000).toFixed(1)}m` : "";
-    html += `<tr class="clickable" ${opens(row)}>
-      <td style="font-weight:500">${escapeHtml(truncate(row.title || "(untitled)", 50))}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 60))}</td>
-      <td class="dim">${dur}</td>
-      <td class="dim">${escapeHtml(row.visit_time_utc || "")}</td>
-    </tr>`;
-  }
-  html += `</tbody></table>${mp.pagination}</div>`;
-  el.innerHTML = html;
-}
-
-// ---- Site Engagement ----
-function renderEngagement(el) {
-  const rows = state.artifacts.filter(a => a.artifact === "site_engagement");
-  if (!rows.length) { el.innerHTML = '<div class="empty-state">No site engagement data found</div>'; return; }
-
-  // Sort by score descending
-  const sorted = [...rows].sort((a, b) => {
-    const sa = parseFloat(a.title) || 0;
-    const sb = parseFloat(b.title) || 0;
-    return sb - sa;
+  const step = (go, words, to, off) => button(words, () => goTo(to, go), "fr-button-quiet fr-button-small", { "data-go": go, disabled: off });
+  const byTime = pages > 1 && rows.every((r, i) => !i || String(rows[i - 1].visit_time_utc || "") >= String(r.visit_time_utc || "")) && rows[0].visit_time_utc;
+  const day = byTime && h("input", { class: "fr-field", type: "date", "aria-label": "Go to a day", "data-go": "day" });
+  if (day) day.addEventListener("change", () => {
+    if (!day.value) return;
+    const at = rows.findIndex(r => String(r.visit_time_utc || "").slice(0, 10) <= day.value);
+    goTo(Math.floor((at < 0 ? rows.length - 1 : at) / PAGE_SIZE), "day");
   });
 
-  let html = `<div class="section-title">Site Engagement Scores <span class="count">${rows.length} sites</span></div>
-    <div class="metrics-grid">
-      <div class="metric"><div class="metric-value">${rows.length}</div><div class="metric-label">Sites Tracked</div></div>
-    </div>`;
-
-  // Bar chart visualization
-  html += `<div class="card"><h3>Top Engaged Sites</h3>`;
-  for (const row of sorted.slice(0, 30)) {
-    const score = parseFloat(row.title) || 0;
-    const pct = Math.min(score, 100);
-    const color = score > 80 ? "var(--green)" : score > 40 ? "var(--orange)" : "var(--dim)";
-    html += `<div style="display:flex;align-items:center;margin:4px 0;gap:8px">
-      <span class="mono" style="min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(truncate(row.url, 30))}</span>
-      <div style="flex:1;background:var(--bg-tertiary);border-radius:3px;height:16px;position:relative">
-        <div style="width:${pct}%;background:${color};height:100%;border-radius:3px"></div>
-      </div>
-      <span class="dim" style="min-width:40px;text-align:right">${score.toFixed(0)}</span>
-    </div>`;
-  }
-  html += `</div>`;
-  el.innerHTML = html;
+  const grid = h("div", { class: "case-grid" }, h("section", { class: "fr-panel case-table" },
+    h("div", { class: "fr-table-wrap" }, h("table", { class: "fr-table fr-table-fixed", role: "grid", "aria-label": label, "aria-rowcount": rows.length + 1,
+      vars: { "--least": columns.filter(c => !hide(c)).reduce((sum, c) => sum + (c[2] || 8), 0) + "rem" } },
+      h("colgroup", null, columns.map(column => h("col", { class: hide(column) && "fr-hide-narrow", vars: column[2] ? { width: column[2] + "rem" } : {} }))),
+      h("thead", null, h("tr", { "aria-rowindex": 1 }, columns.map(column => h("th", { class: kind(column)?.replace(/fr-(quiet|medium)/g, "").trim() || null }, column[0])))),
+      body)),
+    h("div", { class: "fr-panel-foot fr-note fr-quiet" }, h("span", null, `${count(first)} to ${count(last)} of ${count(rows.length)}`),
+      pages > 1 && h("div", { class: "fr-line pager" },
+        day && h("label", { class: "fr-line" }, "Go to", day),
+        step("first", "First", 0, !page), step("previous", "Previous", page - 1, !page), h("span", { class: "fr-line" }, jump, `of ${count(pages)}`),
+        step("next", "Next", page + 1, page === pages - 1), step("last", "Last", pages - 1, page === pages - 1)))));
+  return grid;
 }
 
-// ---- Compromised Credentials ----
-function renderCompromised(el) {
-  const rows = state.artifacts.filter(a => a.artifact === "compromised_credential");
-  if (!rows.length) { el.innerHTML = '<div class="empty-state">No compromised credentials detected</div>'; return; }
+function rowKeys(event, tr, row) {
+  const all = [...tr.parentElement.children], at = all.indexOf(tr);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 10, PageUp: at - 10, Home: 0, End: all.length - 1 }[event.key];
+  if (to !== undefined) {
+    const next = all[Math.max(0, Math.min(all.length - 1, to))];
+    tr.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
+  } else if (event.key === "Enter" || event.key === " ") {
+    pick(tr, row, event.key === "Enter");
+  } else return;
+  event.preventDefault();
+}
 
-  const byType = {};
-  rows.forEach(r => {
-    const extra = parseExtra(r);
-    const t = extra.insecurity_type || "unknown";
-    byType[t] = (byType[t] || 0) + 1;
+let picked = null;
+
+function closeDetails() {
+  if (!picked) return;
+  const { tr, box, grid } = picked;
+  picked = null;
+  if (box.open) box.close();
+  box.remove();
+  grid.classList.remove("fr-columns", "fr-columns-side");
+  tr.setAttribute("aria-selected", "false");
+}
+
+function pick(tr, row, enter) {
+  closeDetails();
+  for (const other of tr.parentElement.children) other.tabIndex = -1;
+  tr.tabIndex = 0;
+  tr.setAttribute("aria-selected", "true");
+  const grid = tr.closest(".case-grid");
+  const close = () => { closeDetails(); tr.focus({ preventScroll: true }); };
+  const title = h("h2", { id: "details-title", tabindex: "-1" }, (row.artifact === "download" ? fileName(row.title) : row.title) || row.url || (isFinding(row) ? words(row.type) : kindOf(row)));
+  const shut = h("button", { type: "button", class: "fr-button fr-button-quiet fr-button-icon fr-button-small", "aria-label": "Close details", onclick: close }, icon("x", true));
+  const kind = h("p", { class: "fr-small fr-faint fr-grow" }, isFinding(row) ? "Finding" : kindOf(row));
+  let box;
+  if (matchMedia("(max-width: 61.25em)").matches) {
+    box = h("dialog", { class: "fr-dialog fr-panel fr-panel-clear", "aria-labelledby": "details-title" },
+      h("header", { class: "fr-dialog-head" }, h("div", null, kind, title), shut), h("div", { class: "fr-dialog-body" }, recordFacts(row)));
+    document.body.append(box);
+    box.addEventListener("cancel", event => { event.preventDefault(); close(); });
+    box.showModal();
+  } else {
+    box = h("section", { class: "fr-panel fr-panel-main case-details", "aria-labelledby": "details-title" },
+      h("div", null, h("div", { class: "fr-line" }, kind, shut), title), recordFacts(row));
+    grid.classList.add("fr-columns", "fr-columns-side");
+    grid.append(box);
+    if (enter) title.focus({ preventScroll: true });
+  }
+  picked = { tr, box, grid, close };
+}
+
+// These stay hidden, and out of the page, until someone presses Show
+const SECRETS = new Set(["password", "value", "card_number", "match", "session_tokens"]);
+
+function secret(value) {
+  const dots = () => [h("span", { class: "fr-hidden-text" }, "Hidden"), h("span", { "aria-hidden": "true" }, "\u2022".repeat(10))];
+  const box = h("span", { class: "fr-secret fr-path" }, dots());
+  const toggle = button("Show", () => {
+    const show = !box.dataset.state;
+    if (show) { box.dataset.state = "shown"; box.replaceChildren(value); }
+    else { delete box.dataset.state; box.replaceChildren(...dots()); }
+    toggle.textContent = show ? "Hide" : "Show";
+  }, "fr-button-quiet fr-button-small");
+  return h("span", { class: "fr-line fr-wrap" }, box, toggle);
+}
+
+function recordFacts(row) {
+  const time = isFinding(row) ? row.timestamp : row.visit_time_utc;
+  const known = [["When", time && `${when(time)}${/(Z|\+00:00)$/.test(time) ? " UTC" : ", no time zone stored"}`],
+    ["Address", text(row.url), true], [{ credential: "User name", compromised_credential: "User name", search: "Searched for", download: "Saved as" }[row.artifact] || "Title", text(row.title)], ["Browser", text(row.browser)], ["Profile", text(row.profile), true], ["Count", text(row.visit_count)]];
+  const own = !isFinding(row) ? extra(row) : Object.fromEntries(Object.entries(row).filter(([key]) => !["url", "title", "browser", "profile", "timestamp"].includes(key))
+    .map(([key, value]) => [{ detail: "why", artifact: "found_in" }[key] || key, key === "artifact" ? kindOf(row) : key === "type" ? words(value) : value]));
+  const more = Object.entries(own).filter(([, value]) => text(value) !== "").map(([key, value]) => {
+    const shown = typeof value === "boolean" ? (value ? "Yes" : "No") : text(value);
+    const hide = !isFinding(row) && !shown.startsWith("<") && (SECRETS.has(key) || (key === "extra" && ["credential", "cookie", "credit_card", "pii_finding"].includes(row.artifact)));
+    return [words(key), hide ? secret(shown) : shown, !hide && !isFinding(row) && typeof value !== "number" && typeof value !== "boolean"];
   });
+  return facts([...known, ...more]);
+}
 
-  let html = `<div class="section-title">Compromised Credentials <span class="count">${rows.length} flagged</span></div>
-    <div class="metrics-grid">
-      <div class="metric"><div class="metric-value red">${rows.length}</div><div class="metric-label">Compromised</div></div>
-      ${Object.entries(byType).map(([k,v]) => `<div class="metric"><div class="metric-value orange">${v}</div><div class="metric-label">${escapeHtml(k)}</div></div>`).join("")}
-    </div>`;
+/* ---------- pages ---------- */
 
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Type</th><th>Username</th><th>Site</th><th>Detected</th></tr></thead><tbody>`;
+function listView(place, name, page) {
+  const view = VIEWS[name], rows = rowsOf(name);
+  return [head(view.title, [many(rows.length, "record") + ".", view.note].filter(Boolean).join(" ")), tabs(place, name),
+    name === "downloads" && riskyDownloads(rows), name === "credentials" && sharedNames(),
+    rows.length ? table(rows, view.columns, page, view.title) : empty(`No records for "${view.title}"`, view.flag)];
+}
+
+function riskyDownloads(rows) {
+  const { risky_downloads = [], high_risk_count = 0 } = state.analysis?.download_analysis || {};
+  const risky = risky_downloads.filter(d => d.risk_score >= 70);
+  if (!risky.length) return null;
+  const shown = risky.slice(0, 5);
+  return h("section", { class: "fr-panel" }, h("div", { class: "fr-panel-head" }, h("h2", null, many(high_risk_count, "download") + " of a risky kind"),
+    h("p", { class: "fr-note fr-faint" }, high_risk_count > shown.length ? `The first ${shown.length} of ${count(high_risk_count)}` : "Programs and scripts")),
+    h("ul", { class: "fr-list fr-panel-body" }, shown.map(d => {
+      const at = rows.findIndex(r => r.visit_time_utc === d.timestamp && String(r.title || "").endsWith(d.file));
+      return h("li", { class: "fr-row" }, level(d.risk_score), h("span", { class: "fr-grow fr-medium fr-cut", title: d.file }, fileName(d.file)),
+        h("span", { class: "fr-path fr-quiet fr-cut fr-below" }, d.source),
+        at >= 0 && button("Show it", () => openAt(at), "fr-button-quiet fr-button-small", { "aria-label": "Show " + fileName(d.file) }));
+    })));
+}
+
+function openAt(index) {
+  state.open = index % PAGE_SIZE;
+  goTo(Math.floor(index / PAGE_SIZE));
+}
+
+function sharedNames() {
+  const shared = Object.entries(state.analysis?.credential_analysis?.shared_usernames || {});
+  return shared.length > 0 && panel("Same user name on several sites", "This says nothing about the passwords",
+    h("ul", { class: "fr-list fr-panel-body" }, shared.slice(0, 5).map(([user, sites]) => h("li", { class: "fr-row" }, h("span", { class: "fr-grow fr-medium fr-cut" }, user), h("span", { class: "fr-quiet fr-note fr-below" }, [].concat(sites).join(", "))))),
+    shared.length > 5 && h("p", { class: "fr-panel-foot fr-note fr-quiet" }, `The first 5 of ${count(shared.length)}`));
+}
+
+function threats(place, page) {
+  const { ioc } = state, rows = findings();
+  const start = title => [head("Threat scan", title), tabs(place, "ioc")];
+  if (!ioc) return [start("Not checked."), h("section", { class: "fr-panel" }, h("div", { class: "fr-empty" }, icon("shield-alert"), h("h3", null, "The threat scan was not run"),
+    h("p", null, "This says nothing about the case. To check it, run FrostVeil with ", h("code", { class: "fr-code" }, "--ioc-scan"))))];
+  const listed = ["critical", "high", "medium"].filter(k => (ioc[k + "_count"] || 0) > (ioc[k + "_findings"] || []).length);
+  return [start(`${many(ioc.urls_scanned, "address", "addresses")} checked, ${many(rows.length, "finding")}. A finding is a reason to look, not proof.`),
+    listed.map(k => notice("warn", `Showing ${count(ioc[k + "_findings"].length)} of ${count(ioc[k + "_count"])} ${k} findings`, h("p", null, "The scan keeps only the first ones."))),
+    rows.length ? table(rows, [["Severity", f => level(f.severity), 6.5], ["Finding", f => words(f.type), 0, { main: true }], ["Why", f => f.detail, 0, quiet], ["Address", f => f.url, 0, { path: true }]], page, "Findings")
+      : h("section", { class: "fr-panel" }, h("div", { class: "fr-empty" }, icon("search"), h("h3", null, "No known threat pattern was found"), h("p", null, "The scan knows only some kinds of threat.")))];
+}
+
+function searchView() {
+  const q = state.query.toLowerCase();
+  const rows = state.rows.filter(row => searchText(row).includes(q));
+  $("said").textContent = many(rows.length, "record") + " found";
+  return [head(`Results for \u201c${state.query}\u201d`, many(rows.length, "record") + " found. Clear the search to go back."),
+    rows.length ? table(rows, RESULTS, state.queryPage, "Results")
+      : h("section", { class: "fr-panel" }, h("div", { class: "fr-empty" }, icon("search"), h("h3", null, "Nothing in this case matches"), h("p", null, "Try fewer letters, or only the name of a site.")))];
+}
+
+const searchTexts = new WeakMap();
+function searchText(row) {
+  if (!searchTexts.has(row)) {
+    const deep = value => value && typeof value === "object" ? Object.values(value).map(deep).join(" ") : text(value);
+    searchTexts.set(row, [row.title, row.url, row.browser, row.profile, row.artifact, kindOf(row), deep(extra(row))].map(text).join(" ").toLowerCase());
+  }
+  return searchTexts.get(row);
+}
+
+/* Columns for hours or days. The words beside them say what the picture says. */
+function bars(title, values, labels, busiest) {
+  const most = Math.max(...values, 1), at = values.indexOf(Math.max(...values));
+  const say = `Most at ${busiest(at)}: ${many(values[at], "event")}`;
+  return h("div", null, h("div", { class: "fr-line bars-label" }, h("h3", null, title), h("p", { class: "fr-note fr-quiet" }, say)),
+    h("div", { class: "fr-timeline" }, h("div", { class: "fr-timeline-bars", role: "img", "aria-label": `${title}. ${say}` }, values.map(n => h("i", { "data-state": "in", vars: { "--value": n ? Math.max(4, n / most * 100) + "%" : "0%" } }))),
+      h("div", { class: "fr-timeline-scale", "aria-hidden": "true" }, labels.map((label, i) => h("span", { vars: { "--at": i / (labels.length - 1) * 100 + "%" } }, label)))));
+}
+
+// Counted once, not on every page
+let events;
+function countEvents() {
+  const rows = state.rows.filter(r => parts(r.visit_time_utc));
+  const hours = new Array(24).fill(0), byDay = {};
   for (const row of rows) {
-    const extra = parseExtra(row);
-    const typeClass = extra.insecurity_type === "leaked" ? "sev-crit" : extra.insecurity_type === "phished" ? "sev-high" : "sev-med";
-    html += `<tr class="clickable" ${opens(row)}>
-      <td><span class="sev ${typeClass}">${escapeHtml(extra.insecurity_type || "")}</span></td>
-      <td style="font-weight:500">${escapeHtml(row.title || "")}</td>
-      <td class="url">${escapeHtml(truncate(row.url, 50))}</td>
-      <td class="dim">${escapeHtml(row.visit_time_utc || "")}</td>
-    </tr>`;
+    const p = parts(row.visit_time_utc);
+    hours[p.hour]++;
+    byDay[p.day] = (byDay[p.day] || 0) + 1;
   }
-  html += `</tbody></table></div>`;
-  el.innerHTML = html;
+  return { rows, hours, byDay };
 }
 
-// ---- Windows Artifacts ----
-function renderWindows(el) {
-  const types = ["prefetch", "jump_list", "lnk_file", "recycle_bin"];
-  const rows = state.artifacts.filter(a => types.includes(a.artifact));
-  if (!rows.length) { el.innerHTML = '<div class="empty-state">No Windows artifacts found</div>'; return; }
-
-  const counts = {};
-  types.forEach(t => counts[t] = rows.filter(r => r.artifact === t).length);
-
-  let html = `<div class="section-title">Windows Artifacts <span class="count">${rows.length} total</span></div>
-    <div class="metrics-grid">
-      ${types.map(t => `<div class="metric"><div class="metric-value">${counts[t]}</div><div class="metric-label">${t.replace("_", " ")}</div></div>`).join("")}
-    </div>`;
-
-  const page = state.pages["windows"] || 0;
-  const wp = paginate(rows, "windows", page);
-  html += `<div class="card"><table class="data-table">
-    <thead><tr><th>Type</th><th>Name</th><th>Path/URL</th><th>Time</th></tr></thead><tbody>`;
-  for (const row of wp.items) {
-    html += `<tr class="clickable" ${opens(row)}>
-      <td><span class="badge">${escapeHtml(row.artifact)}</span></td>
-      <td style="font-weight:500">${escapeHtml(truncate(row.title || "", 40))}</td>
-      <td class="url">${escapeHtml(truncate(row.url || "", 60))}</td>
-      <td class="dim">${escapeHtml(row.visit_time_utc || "")}</td>
-    </tr>`;
-  }
-  html += `</tbody></table>${wp.pagination}</div>`;
-  el.innerHTML = html;
+function timeline(page) {
+  const { rows, hours, byDay } = events = events || countEvents();
+  if (!rows.length) return [head("Timeline", "0 events."), empty("No record in this case has a time")];
+  // 60 days up to the newest event. A wrong date after the collection does not count as the newest.
+  const collected = (parts(caseData().acquired_utc) || { day: "9999" }).day;
+  const all = Object.keys(byDay).sort();
+  const end = Date.parse((all.filter(day => day <= collected).pop() || all[all.length - 1]) + "T00:00:00Z");
+  const days = Array.from({ length: 60 }, (_, i) => new Date(end - (59 - i) * 86400000).toISOString().slice(0, 10));
+  const short = day => when(day, true).replace(/ \d+$/, "");
+  return [head("Timeline", `${many(rows.length, "event")}, newest first. All times are UTC.`),
+    h("section", { class: "fr-panel" }, h("div", { class: "fr-panel-body fr-columns fr-columns-even" },
+      bars("By hour of the day", hours, ["00:00", "06:00", "12:00", "18:00", "24:00"], i => String(i).padStart(2, "0") + ":00"),
+      bars("By day, the last 60 days", days.map(day => byDay[day] || 0), [short(days[0]), short(days[30]), short(days[59])], i => short(days[i])))),
+    table(rows, RESULTS, page, "Events")];
 }
+
+function overview() {
+  const { summary, ioc, analysis, manifest } = state;
+  const found = findings(), info = caseData();
+  const groups = PLACES.slice(3).map(place => [place, place.views.reduce((n, name) => n + rowsOf(name).length, 0)]).filter(([, n]) => n);
+  const threat = !ioc ? "The threat scan was not run." : found.length ? `The threat scan has ${many(found.length, "finding")} to look at.` : "The threat scan found no known pattern.";
+  const issues = manifest?.collection_issues || [], left = summary.reports_left_out || [];
+  const browsers = Object.keys(summary.browsers || {}).filter(name => !["system", "windows", ""].includes(name) && !name.includes(","));
+  const privacy = analysis?.privacy_exposure || {};
+  const types = Object.entries(summary.artifact_types || {}).sort((a, b) => b[1] - a[1]);
+  const viewOf = type => Object.keys(VIEWS).find(name => (VIEWS[name].types || []).includes(type));
+
+  return [head("Overview"),
+    left.length > 0 && notice("warn", "Some reports in the folder belong to another run", h("p", null, `Not shown here: ${left.join(", ")}`)),
+    issues.length > 0 && notice("warn", `Results are incomplete: ${many(issues.length, "source")} could not be fully read`,
+      issues.slice(0, 5).map(i => h("p", null, words(i.status) + ": ", h("span", { class: "fr-path" }, text(i.source)))),
+      issues.length > 5 && h("p", null, `${count(issues.length - 5)} more are listed in manifest.json`)),
+    h("section", { class: "fr-panel fr-panel-main" },
+      h("h2", { class: "fr-hero" }, `${many(state.rows.length, "record")} from ${many(browsers.length, "browser")}.`, h("span", null, threat)),
+      h("div", { class: "fr-strip", role: "img", "aria-label": groups.map(([place, n]) => `${place.name} ${n}`).join(", ") }, groups.map(([, n]) => h("i", { vars: { flex: n } }))),
+      h("p", { class: "fr-strip-words" }, h("span", null, groups.map(([place, n]) => `${place.name} ${count(n)}`).join(", ") + ". A wider piece holds more records.")),
+      h("div", { class: "fr-line fr-wrap" }, h("a", { class: "fr-button fr-button-main fr-button-large", href: found.length ? "#ioc" : "#timeline" }, found.length ? `Look at ${many(found.length, "finding")}` : "Open the timeline"),
+        h("p", { class: "fr-quiet" }, "Everything stays on this computer."))),
+    h("div", { class: "fr-columns fr-columns-even" },
+      h("div", { class: "fr-stack" },
+        panel("Records by kind", many(types.length, "kind"), h("ul", { class: "fr-list fr-panel-body" }, types.map(([type, n]) => h("li", { class: "fr-row" },
+          h("a", { class: "fr-grow", href: address(viewOf(type) || "other") }, kindOf({ artifact: type })), h("span", { class: "fr-num fr-quiet" }, count(n))))))),
+      h("div", { class: "fr-stack" },
+        panel("This case", null, h("div", { class: "fr-panel-body" }, facts([["Computer", info.hostname || "Not stored"], ["User", info.username], ["System", info.os],
+          ["Collected", info.acquired_utc && when(info.acquired_utc) + " UTC"], ["Browsers", browsers.map(words).join(", ")], ["File", summary.data_file, true],
+          ["Risk", ioc ? `${words(String(ioc.overall_risk_level || "").toLowerCase())}, ${Number(ioc.overall_risk_score) || 0} of 100` : "Not checked"]]))),
+        found.length > 0 && panel("Most serious findings", `${Math.min(5, found.length)} of ${count(found.length)}`, h("ul", { class: "fr-list fr-panel-body" }, found.slice(0, 5).map(f => h("li", { class: "fr-row" },
+          level(f.severity), h("span", { class: "fr-grow fr-cut" }, words(f.type)), h("span", { class: `${f.url ? "fr-path" : "fr-note"} fr-quiet fr-cut fr-below` }, f.url || f.detail || ""))))),
+        privacy.category_scores && panel("How much is exposed", "0 is nothing, 100 is a lot", h("ul", { class: "fr-list fr-panel-body" }, Object.entries(privacy.category_scores).sort((a, b) => b[1] - a[1]).map(([name, n]) =>
+          h("li", { class: "fr-row" }, h("span", { class: "fr-grow" }, words(name)), meter(n), h("span", { class: "fr-num" }, count(n))))),
+          privacy.not_collected?.length > 0 && h("p", { class: "fr-panel-foot fr-note fr-quiet" }, `Not collected: ${privacy.not_collected.map(words).join(", ")}`)),
+        h("div", { class: "case-save" }, panel("Take the records with you", null, h("div", { class: "fr-panel-body fr-stack" },
+          h("p", { class: "fr-note fr-quiet" }, "Both files hold every value in plain text, saved passwords too. Keep them safe."),
+          h("div", { class: "fr-line fr-wrap" }, button("Save as JSON", () => save("json")), button("Save as CSV", () => save("csv")), button("Print this page", () => print()))))))),
+  ];
+}
+
+/* ---------- saving ---------- */
+
+function save(format) {
+  let content, type = "application/json";
+  if (format === "json") content = JSON.stringify(state.rows, null, 2);
+  else {
+    type = "text/csv";
+    const keys = [...new Set(state.rows.flatMap(Object.keys))];  // from every record, not only the first
+    const cell = value => {
+      let v = text(value);
+      if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;  // stops a spreadsheet from running a cell as a formula
+      return '"' + v.replace(/"/g, '""') + '"';
+    };
+    // The byte-order mark makes Excel read UTF-8 correctly
+    content = "\ufeff" + [keys.map(cell).join(","), ...state.rows.map(r => keys.map(k => cell(r[k])).join(","))].join("\r\n");
+  }
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  h("a", { href: url, download: "frostveil_export." + format }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ---------- start ---------- */
+
+function setUpSearch() {
+  const input = $("search"), box = $("search-box"), open = $("search-open");
+  let wait;
+  const search = () => {
+    clearTimeout(wait);
+    const q = input.value.trim();
+    const query = q.length < 2 ? "" : q;
+    if (query === state.query) return;
+    Object.assign(state, { query, queryPage: 0 });
+    if (!query) $("said").textContent = "";
+    render();
+  };
+  const show = on => {
+    if (on) box.dataset.state = "open"; else delete box.dataset.state;
+    open.setAttribute("aria-expanded", String(on));
+    if (on) input.focus();
+  };
+  input.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(search, 200); });
+  input.addEventListener("keydown", event => { if (event.key === "Enter") search(); });
+  open.addEventListener("click", () => show(true));
+  $("search-close").addEventListener("click", () => { input.value = ""; search(); show(false); open.focus(); });
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); show(true); input.select(); }
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (picked && !picked.box.open) picked.close();
+    else if (document.activeElement === input) { input.value = ""; search(); show(false); open.focus(); }
+  });
+  return () => { input.value = ""; state.query = ""; show(false); };
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const clearSearch = setUpSearch();
+  // A link to the place that is already open does not change the address, so it is handled here
+  document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    if (link.classList.contains("fr-skip")) { event.preventDefault(); $("title")?.focus(); return; }
+    state.focus = "title";
+    if ($("more").matches(":popover-open")) $("more").hidePopover();
+    if (state.query) { clearSearch(); if (link.hash === location.hash) render(); }
+  });
+  window.addEventListener("hashchange", () => { if (state.query) clearSearch(); render(); });
+  render();
+  await loadCase();
+  render();
+});

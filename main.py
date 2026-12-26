@@ -11,6 +11,7 @@ from modules import (history, bookmarks, cookies, downloads, searches, sessions,
                      hsts, site_engagement, compromised_creds,
                      export_formats, windows_artifacts, plugin_manager,
                      pdf_report)
+from modules.terminal import paint, prepare_output
 
 def _spreadsheet_safe(value):
     """Stop a spreadsheet from running a cell as a formula."""
@@ -86,18 +87,12 @@ def write_outputs(rows, fmt, out, compress=False, split_artifacts=False, per_bro
 
     return outputs
 
-BANNER = r"""
- _______ ______  _____  _______ _______ _    _ _______ _____
- |______ |_____/ |     | |______    |     \  /  |______   |   |
- |       |    \_ |_____| ______|    |      \/   |______ __|__ |_____
-                Penetration Testing Edition
-"""
-
 def main():
+    prepare_output()
     ap = argparse.ArgumentParser(
         prog="frostveil",
-        description="Frostveil v2.1 — Advanced browser forensics, credential extraction, "
-                    "threat analysis, and network reconnaissance toolkit."
+        description=f"FrostVeil {utils.VERSION}. Reads what the browsers on this computer have stored, "
+                    "looks for signs of trouble, and writes it all into one case."
     )
 
     # Output
@@ -197,8 +192,8 @@ def main():
         opsec.set_process_name(opsec.get_stealth_name())
         utils.progress = lambda msg: None
     else:
-        print(BANNER)
-        print("Frostveil | Browser Forensics & Pentest Toolkit\n")
+        print(f"{paint('FrostVeil', 'accent')} {utils.VERSION}")
+        print("Use it only on computers you may examine.\n")
 
     # --full enables everything
     if args.full:
@@ -215,13 +210,13 @@ def main():
 
     start_time = time.perf_counter()
     meta = utils.get_metadata()
-    utils.log_line(f"=== Frostveil v{utils.VERSION} started ===")
+    utils.log_line(f"=== FrostVeil v{utils.VERSION} started ===")
 
     # Offline DPAPI: if user provided Windows password, set it globally
     # so the crypto module can use it for credential decryption
     if args.user_password:
         if not quiet:
-            print(f"[*] User password provided — enabling offline DPAPI decryption")
+            print(f"[*] User password provided. Offline DPAPI decryption is on")
         # Store for credential extraction to pick up
         import modules.crypto as _crypto_mod
         _crypto_mod._user_password = args.user_password
@@ -712,19 +707,12 @@ def main():
         import collections
         ac = collections.Counter(r["artifact"] for r in all_rows)
 
-        print(f"\n{'='*60}")
-        print("  Note: some browser-file readers still have known faults")
-        print("  (Firefox bookmarks/downloads, sessions, cache, deleted records).")
-        print("  Treat their output as a lead, not as fact. See the README Status section.")
-        print(f"{'='*60}")
-        print(f"  FROSTVEIL EXTRACTION COMPLETE")
-        print(f"{'='*60}")
-        print(f"  Time:       {elapsed:.2f}s ({len(all_rows)/max(elapsed,.001):,.0f} artifacts/sec)")
+        print(f"\n{paint('Done.', 'ok')} {len(all_rows):,} records in {elapsed:.2f} s")
         print(f"  Host:       {meta['hostname']}")
         print(f"  User:       {meta['username']}")
         print(f"  OS:         {meta['os']}")
         print(f"  Browsers:   {', '.join(browsers.keys()) if browsers else 'none'}")
-        print(f"  Artifacts:  {len(all_rows):,} total")
+        print("  Records:")
         for atype, count in ac.most_common():
             print(f"              - {atype}: {count:,}")
         print(f"  Outputs:    {[str(x) for x in outputs]}")
@@ -755,15 +743,17 @@ def main():
             print(f"  Compromised:{comp_creds_data['total_compromised']} credentials flagged")
         if args.encrypt:
             print(f"  Bundle:     frostveil.enc (AES-256-GCM)")
+        if ac["carved_record"] or ac["carved_data"]:
+            print(f"\n  {paint('Look at this:', 'warn')} carved records may still be live data. Treat them as a lead, not as fact.")
         issues = utils.get_issues()
         if issues:
-            print(f"\n  [!] Results are incomplete. Could not fully read {len(issues)} source(s):")
+            print(f"\n  {paint('[!] Results are incomplete.', 'warn')} Could not fully read {len(issues)} source(s):")
             for i in issues[:10]:
                 print(f"      - {i['status']}: {i['extractor']}: {i['source']}")
             if len(issues) > 10:
                 print(f"      ... and {len(issues)-10} more (see manifest.json)")
         if errors:
-            print(f"\n  [!] Errors: {len(errors)}")
+            print(f"\n  {paint(f'[!] Errors: {len(errors)}', 'danger')}")
             for e in errors[:5]:
                 print(f"      - {e}")
             if len(errors) > 5:
@@ -772,9 +762,9 @@ def main():
 
     # Dashboard
     if args.dashboard:
-        from server import load_data, create_server
+        from server import create_server, show_run
         import webbrowser, threading
-        load_data(args.out if args.format == "json" else None)
+        show_run(all_rows, ioc_data, analysis_data, manifest, Path(args.out).name)
         try:
             srv, url = create_server("127.0.0.1", args.dashboard_port)
         except OSError as e:

@@ -1,0 +1,5 @@
+include CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md SECURITY.md Dockerfile .gitignore
+recursive-include docs *
+recursive-include tests *
+recursive-include ui/frost *
+global-exclude __pycache__ *.py[cod] *.log

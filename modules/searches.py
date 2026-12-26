@@ -1,5 +1,5 @@
 """
-Frostveil Search Extraction — with URL resolution via JOIN.
+FrostVeil Search Extraction — with URL resolution via JOIN.
 
 Resolves search terms to their actual result URLs by joining
 keyword_search_terms with the urls table.

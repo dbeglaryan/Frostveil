@@ -93,5 +93,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: Frostveil Version
-      placeholder: "v2.1.0"
+      label: FrostVeil Version
+      placeholder: "2.2.0"

@@ -1,5 +1,5 @@
 """
-Frostveil Favicon Forensics — extract visited site evidence from favicon databases.
+FrostVeil Favicon Forensics — extract visited site evidence from favicon databases.
 
 Browsers cache favicons (site icons) in a separate database that is often
 NOT cleared when users clear their browsing history. This makes favicons

@@ -1,5 +1,5 @@
 """
-Frostveil PII & Sensitive Data Scanner — regex-powered scanner that finds
+FrostVeil PII & Sensitive Data Scanner — regex-powered scanner that finds
 personally identifiable information, secrets, and sensitive data across
 ALL extracted browser artifacts.
 

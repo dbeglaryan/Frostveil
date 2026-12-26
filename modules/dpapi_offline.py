@@ -1,5 +1,5 @@
 """
-Frostveil Offline DPAPI Decryption — decrypt Chromium passwords WITHOUT
+FrostVeil Offline DPAPI Decryption — decrypt Chromium passwords WITHOUT
 being logged in as the target user.
 
 When you have the user's Windows login password/PIN, this module derives the

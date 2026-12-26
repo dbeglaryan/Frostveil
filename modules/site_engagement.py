@@ -1,5 +1,5 @@
 """
-Frostveil Site Engagement — extract Chromium Site Engagement Scores
+FrostVeil Site Engagement — extract Chromium Site Engagement Scores
 from the Preferences JSON file.
 
 Site Engagement is a per-site score (0–100) that Chromium maintains

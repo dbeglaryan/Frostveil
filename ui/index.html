@@ -1,152 +1,53 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="system" data-app="veil">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Frostveil Dashboard</title>
-<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>FrostVeil</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/frost/frost-tokens.css">
+<link rel="stylesheet" href="/frost/frost.css">
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<a id="skip-link" href="#content">Skip to content</a>
+<body class="fr">
+<!-- Icons from Lucide, see LUCIDE-LICENSE.txt -->
+<svg class="symbols" aria-hidden="true">
+<symbol id="i-layout-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-shield-alert" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+<symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+</svg>
 
-<!-- Top bar -->
-<header id="topbar">
-  <div class="topbar-left">
-    <button id="menu-toggle" aria-label="Toggle menu">Menu</button>
-    <span class="logo">FROSTVEIL</span>
-    <span class="version">v2.1</span>
-    <span id="case-info"></span>
-  </div>
-  <div class="topbar-center">
-    <input type="text" id="global-search" placeholder="Search artifacts, URLs, credentials..." autocomplete="off">
-  </div>
-  <div class="topbar-right">
-    <span id="risk-badge" class="badge">--</span>
-    <span id="artifact-count" class="stat">0 artifacts</span>
-  </div>
-</header>
-
-<!-- Sidebar navigation -->
-<nav id="sidebar">
-  <a href="#" class="nav-item active" data-view="overview">
-    <span class="nav-icon" aria-hidden="true">[#]</span> Overview
-  </a>
-  <a href="#" class="nav-item" data-view="timeline">
-    <span class="nav-icon" aria-hidden="true">[~]</span> Timeline
-  </a>
-  <a href="#" class="nav-item" data-view="credentials">
-    <span class="nav-icon" aria-hidden="true">[*]</span> Credentials
-  </a>
-  <a href="#" class="nav-item" data-view="cookies">
-    <span class="nav-icon" aria-hidden="true">[o]</span> Cookies
-  </a>
-  <a href="#" class="nav-item" data-view="history">
-    <span class="nav-icon" aria-hidden="true">[>]</span> History
-  </a>
-  <a href="#" class="nav-item" data-view="downloads">
-    <span class="nav-icon" aria-hidden="true">[v]</span> Downloads
-  </a>
-  <a href="#" class="nav-item" data-view="ioc">
-    <span class="nav-icon" aria-hidden="true">[!]</span> Threats / IOC
-  </a>
-  <a href="#" class="nav-item" data-view="extensions">
-    <span class="nav-icon" aria-hidden="true">[+]</span> Extensions
-  </a>
-  <a href="#" class="nav-item" data-view="network">
-    <span class="nav-icon" aria-hidden="true">[@]</span> Network
-  </a>
-  <a href="#" class="nav-item" data-view="sessions">
-    <span class="nav-icon" aria-hidden="true">[=]</span> Sessions
-  </a>
-  <a href="#" class="nav-item" data-view="autofill">
-    <span class="nav-icon" aria-hidden="true">[%]</span> Autofill
-  </a>
-  <a href="#" class="nav-item" data-view="storage">
-    <span class="nav-icon" aria-hidden="true">[&]</span> Storage
-  </a>
-  <a href="#" class="nav-item" data-view="antiforensics">
-    <span class="nav-icon" aria-hidden="true">[?]</span> Anti-Forensics
-  </a>
-  <a href="#" class="nav-item" data-view="search">
-    <span class="nav-icon" aria-hidden="true">[/]</span> Searches
-  </a>
-  <a href="#" class="nav-item" data-view="recovered">
-    <span class="nav-icon" aria-hidden="true">[^]</span> Recovered
-  </a>
-  <a href="#" class="nav-item" data-view="favicons">
-    <span class="nav-icon" aria-hidden="true">[i]</span> Favicons
-  </a>
-  <a href="#" class="nav-item" data-view="cache">
-    <span class="nav-icon" aria-hidden="true">[c]</span> Cache
-  </a>
-  <a href="#" class="nav-item" data-view="prefs">
-    <span class="nav-icon" aria-hidden="true">[.]</span> Preferences
-  </a>
-  <a href="#" class="nav-item" data-view="cloud">
-    <span class="nav-icon" aria-hidden="true">{C}</span> Cloud Accounts
-  </a>
-  <a href="#" class="nav-item" data-view="pii">
-    <span class="nav-icon" aria-hidden="true">{P}</span> PII / Secrets
-  </a>
-  <a href="#" class="nav-item" data-view="fingerprint">
-    <span class="nav-icon" aria-hidden="true">{F}</span> Fingerprint
-  </a>
-  <a href="#" class="nav-item" data-view="hijack">
-    <span class="nav-icon" aria-hidden="true">{H}</span> Session Hijack
-  </a>
-  <a href="#" class="nav-item" data-view="media">
-    <span class="nav-icon" aria-hidden="true">{M}</span> Media History
-  </a>
-  <a href="#" class="nav-item" data-view="engagement">
-    <span class="nav-icon" aria-hidden="true">{E}</span> Site Engagement
-  </a>
-  <a href="#" class="nav-item" data-view="compromised">
-    <span class="nav-icon" aria-hidden="true">{X}</span> Compromised
-  </a>
-  <a href="#" class="nav-item" data-view="windows">
-    <span class="nav-icon" aria-hidden="true">{W}</span> Windows Artifacts
-  </a>
-</nav>
-
-<!-- Main content area -->
-<main id="content">
-  <div id="view-overview" class="view active"></div>
-  <div id="view-timeline" class="view"></div>
-  <div id="view-credentials" class="view"></div>
-  <div id="view-cookies" class="view"></div>
-  <div id="view-history" class="view"></div>
-  <div id="view-downloads" class="view"></div>
-  <div id="view-ioc" class="view"></div>
-  <div id="view-extensions" class="view"></div>
-  <div id="view-network" class="view"></div>
-  <div id="view-sessions" class="view"></div>
-  <div id="view-autofill" class="view"></div>
-  <div id="view-storage" class="view"></div>
-  <div id="view-antiforensics" class="view"></div>
-  <div id="view-search" class="view"></div>
-  <div id="view-recovered" class="view"></div>
-  <div id="view-favicons" class="view"></div>
-  <div id="view-cache" class="view"></div>
-  <div id="view-prefs" class="view"></div>
-  <div id="view-cloud" class="view"></div>
-  <div id="view-pii" class="view"></div>
-  <div id="view-fingerprint" class="view"></div>
-  <div id="view-hijack" class="view"></div>
-  <div id="view-media" class="view"></div>
-  <div id="view-engagement" class="view"></div>
-  <div id="view-compromised" class="view"></div>
-  <div id="view-windows" class="view"></div>
-</main>
-
-<!-- Detail panel (slide-out) -->
-<div id="detail-panel" class="hidden">
-  <div class="detail-header">
-    <h3 id="detail-title">Detail</h3>
-    <button id="detail-close">[X]</button>
-  </div>
-  <div id="detail-body"></div>
+<a class="fr-skip" href="#content">Skip to the content</a>
+<div class="fr-app">
+  <a class="fr-brand" href="#overview"><span class="fr-mark"></span><span>FrostVeil</span></a>
+  <header class="fr-top">
+    <div class="fr-field fr-search" role="search" id="search-box">
+      <svg class="fr-icon fr-icon-small" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search" aria-label="Search this case" placeholder="Search this case" autocomplete="off" spellcheck="false">
+      <kbd class="fr-key">Ctrl K</kbd>
+      <button class="fr-button fr-button-quiet fr-button-icon fr-button-small fr-search-close" id="search-close" aria-label="Close search"><svg class="fr-icon fr-icon-small" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="fr-top-end">
+      <button class="fr-button fr-button-quiet fr-button-icon fr-search-open" id="search-open" aria-label="Search this case" aria-expanded="false"><svg class="fr-icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+    </div>
+  </header>
+  <aside class="fr-side"><nav class="fr-nav" id="places" aria-label="Case"></nav></aside>
+  <main class="fr-work" id="content" tabindex="-1"><div class="fr-scroll" id="scroll"><div class="fr-page" id="page"></div></div></main>
 </div>
+<div class="fr-menu fr-menu-more" id="more" popover></div>
+<p class="fr-hidden-text" id="said" role="status"></p>
 
 <script src="/app.js"></script>
 </body>

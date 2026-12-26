@@ -1,5 +1,5 @@
 """
-Example Frostveil Plugin — URL domain counter.
+Example FrostVeil Plugin — URL domain counter.
 
 This plugin demonstrates the plugin interface by counting unique domains
 found in extracted history rows and returning them as an analysis dict.

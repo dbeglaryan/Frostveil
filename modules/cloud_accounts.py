@@ -1,5 +1,5 @@
 """
-Frostveil Cloud Account Enumerator — extract every logged-in account
+FrostVeil Cloud Account Enumerator — extract every logged-in account
 from browser artifacts (cookies, Local Storage, autofill, preferences).
 
 Identifies accounts on:

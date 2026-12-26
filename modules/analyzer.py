@@ -1,5 +1,5 @@
 """
-Frostveil Forensic Analyzer — cross-artifact correlation, pattern discovery,
+FrostVeil Forensic Analyzer — cross-artifact correlation, pattern discovery,
 and intelligence extraction.
 
 Implements:

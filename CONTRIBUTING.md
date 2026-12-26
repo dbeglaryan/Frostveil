@@ -1,6 +1,6 @@
-# Contributing to Frostveil
+# Contributing to FrostVeil
 
-Thank you for your interest in contributing to Frostveil. Contributions of all kinds are welcome — bug fixes, new extractor modules, plugins, tests, and documentation improvements. Please check the [issue tracker](https://github.com/dbeglaryan/Frostveil/issues) before starting work to avoid duplication.
+Thank you for your interest in contributing to FrostVeil. Contributions of all kinds are welcome: bug fixes, new extractor modules, plugins, tests, and documentation improvements. Please check the [issue tracker](https://github.com/dbeglaryan/Frostveil/issues) before starting work to avoid duplication.
 
 ---
 
@@ -22,12 +22,12 @@ Thank you for your interest in contributing to Frostveil. Contributions of all k
 
 ```bash
 git clone https://github.com/dbeglaryan/Frostveil.git
-cd frostveil
+cd Frostveil
 ```
 
 **Dependencies:**
 
-Frostveil is pure Python 3.8+ with no third-party dependencies. No virtual environment or `pip install` step is required. Ensure you have Python 3.8 or later:
+FrostVeil is pure Python 3.8+ with no third-party dependencies. No virtual environment or `pip install` step is required. Ensure you have Python 3.8 or later:
 
 ```bash
 python --version
@@ -49,7 +49,7 @@ python main.py --help
 
 ## Code Style
 
-Frostveil enforces a strict no-third-party-imports policy to keep the tool self-contained and deployable in restricted environments.
+FrostVeil enforces a strict no-third-party-imports policy to keep the tool self-contained and deployable in restricted environments.
 
 ### General Rules
 
@@ -73,7 +73,7 @@ modules/downloads.py
 Extracts download history artifacts from Chromium-based browsers.
 """
 
-from utils import log_line, safe_copy
+from .utils import log_line, safe_copy
 
 
 def extract(browser, path, meta):
@@ -81,14 +81,14 @@ def extract(browser, path, meta):
 
     Args:
         browser (str): Normalized browser identifier (e.g., 'chrome', 'edge').
-        path (str): Path to the browser profile directory.
+        path (Path): The browser's History database, or the Firefox profiles folder.
         meta (dict): Metadata passed from the engine (e.g., OS, username).
 
     Returns:
         list[dict]: A list of artifact dicts conforming to the standard schema.
     """
     log_line(f"Extracting downloads for {browser}")
-    db_path = safe_copy(path, "History")
+    db_path = safe_copy(path)
     # ... extraction logic ...
 ```
 
@@ -130,8 +130,10 @@ Add any relevant CLI flags or output handling to `main.py`.
 
 ### 4. Add a dashboard renderer
 
-- Add a renderer function in `ui/app.js` that formats your artifact type for display.
-- Add a navigation entry in `ui/index.html` so the artifact type appears in the sidebar.
+- Add a view to `VIEWS` in `ui/app.js`: its title, the artifact types it shows, the flag that collects them, and its columns.
+- Name the view in one of the `PLACES` below it. A type that no view names is still shown, under "Other".
+- Put stored text on the page only with `h()`. A test fails when the page builds HTML from strings.
+- The look lives in `ui/frost/`, a copy that is not edited by hand. What the dashboard needs beyond it goes in `ui/style.css`.
 
 ### 5. Add tests
 
@@ -145,7 +147,7 @@ Create `tests/test_your_module.py`. Tests should cover at minimum:
 
 ## Writing Plugins
 
-Frostveil supports a plugin system for extending functionality without modifying core modules.
+FrostVeil supports a plugin system for extending functionality without modifying core modules.
 
 ### Plugin Location
 
@@ -155,16 +157,17 @@ All plugins live in the `plugins/` directory. Each plugin is a single self-conta
 
 See `plugins/example_plugin.py` for a fully annotated reference implementation.
 
-Every plugin must define a `PLUGIN_META` dict at the module level:
+Every plugin must define these names and a `run` function:
 
 ```python
-PLUGIN_META = {
-    "name": "My Plugin",
-    "version": "1.0.0",
-    "author": "Your Name",
-    "type": "analyzer",          # one of: extractor, analyzer, exporter
-    "description": "One-line description of what this plugin does.",
-}
+PLUGIN_NAME = "My Plugin"
+PLUGIN_VERSION = "1.0.0"
+PLUGIN_DESCRIPTION = "One line on what this plugin does."
+PLUGIN_TYPE = "analyzer"  # one of: extractor, analyzer, exporter
+
+
+def run(rows, meta, browsers=None):
+    ...
 ```
 
 ### Plugin Types
@@ -206,7 +209,7 @@ PLUGIN_META = {
    - Why the change is needed or what problem it solves.
    - Any relevant issue numbers (e.g., `Closes #42`).
 
-6. A maintainer will review your PR. Be prepared to make changes based on feedback. Reviews are not rejections — they are part of the process.
+6. A maintainer will review your PR. Be prepared to make changes based on feedback. Reviews are not rejections. They are part of the process.
 
 ---
 

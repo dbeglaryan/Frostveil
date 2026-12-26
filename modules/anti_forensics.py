@@ -1,5 +1,5 @@
 """
-Frostveil Anti-Forensics Detector — detect evidence of history clearing,
+FrostVeil Anti-Forensics Detector — detect evidence of history clearing,
 private browsing artifacts, timestamp manipulation, and data wiping.
 
 Identifies:
@@ -110,7 +110,7 @@ def detect_timestamp_anomalies(all_rows: list, meta: dict) -> list:
                 "extra": json.dumps({
                     "type": "bulk_timestamps",
                     "severity": 70,
-                    "detail": "Many records share identical timestamps — suggests data import or fabrication"
+                    "detail": "Many records share identical timestamps, which suggests data import or fabrication"
                 })
             })
 
@@ -270,7 +270,7 @@ def _detect_db_vacuum(browser, path, meta, rows):
                     "type": "db_vacuum",
                     "severity": 50,
                     "page_count": page_count,
-                    "detail": "Database has been vacuumed — deleted records cannot be recovered"
+                    "detail": "Database has been vacuumed, so deleted records cannot be recovered"
                 })
             })
     except Exception as e:
@@ -328,7 +328,7 @@ def _detect_firefox_private(path, meta, rows):
                         "extra": json.dumps({
                             "type": "permanent_private",
                             "severity": 70,
-                            "detail": "Firefox is configured to always use private browsing — no history is recorded"
+                            "detail": "Firefox is configured to always use private browsing, so no history is recorded"
                         })
                     })
             except Exception:

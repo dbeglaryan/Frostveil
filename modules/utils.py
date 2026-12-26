@@ -2,7 +2,7 @@ import atexit, hmac, os, sys, shutil, sqlite3, tempfile, threading, hashlib, pla
 from pathlib import Path
 from datetime import datetime, timezone
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 # ---- Time helpers ----
 def utc_from_webkit(ts):
@@ -96,7 +96,7 @@ def build_manifest(meta, outputs, all_rows, errors):
     import collections
     counts = collections.Counter(r["artifact"] for r in all_rows)
     return {
-        "frostveil_version": "2.1.0",
+        "frostveil_version": VERSION,
         "metadata": meta,
         "outputs": {str(f): sha256_file(f) for f in outputs},
         "counts": dict(counts),
@@ -288,7 +288,7 @@ def firefox_profiles(base: Path):
     """Every folder in base that holds Firefox data, whatever its name."""
     if not base.is_dir():
         return []
-    markers = ("places.sqlite", "prefs.js", "cookies.sqlite")
+    markers = ("places.sqlite", "prefs.js", "cookies.sqlite", "logins.json")
     try:
         return sorted(p for p in base.iterdir()
                       if p.is_dir() and any((p / m).exists() for m in markers))

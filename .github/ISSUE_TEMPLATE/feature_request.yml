@@ -8,7 +8,7 @@ body:
     attributes:
       label: Feature Description
       description: A clear description of the feature you'd like.
-      placeholder: What would you like Frostveil to do?
+      placeholder: What would you like FrostVeil to do?
     validations:
       required: true
 

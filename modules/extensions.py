@@ -1,5 +1,5 @@
 """
-Frostveil Extension Analysis — with permission-based threat scoring.
+FrostVeil Extension Analysis — with permission-based threat scoring.
 
 Analyzes installed browser extensions for:
 - Dangerous permission combinations

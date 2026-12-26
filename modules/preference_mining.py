@@ -1,5 +1,5 @@
 """
-Frostveil Preference Mining — extract forensically relevant settings
+FrostVeil Preference Mining — extract forensically relevant settings
 from browser preference files.
 
 Extracts:

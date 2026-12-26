@@ -1,11 +1,12 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+# Later versions stop reading the form of "license" below, and Python 3.8 has no version that reads the new form
+requires = ["setuptools>=68.0,<85", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "frostveil"
-version = "2.1.0"
-description = "Advanced browser forensics, credential extraction, and threat analysis toolkit"
+version = "2.2.0"
+description = "Browser forensics toolkit: reads browser records, looks for threats and shows the case in a local dashboard"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.8"
@@ -30,6 +31,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security",
     "Topic :: System :: Forensics",
 ]
@@ -38,7 +40,7 @@ classifiers = [
 Homepage = "https://github.com/dbeglaryan/Frostveil"
 Repository = "https://github.com/dbeglaryan/Frostveil"
 Issues = "https://github.com/dbeglaryan/Frostveil/issues"
-Documentation = "https://github.com/dbeglaryan/Frostveil/wiki"
+Documentation = "https://github.com/dbeglaryan/Frostveil#readme"
 
 [project.scripts]
 frostveil = "main:main"
@@ -47,12 +49,15 @@ frostveil-dashboard = "server:main"
 [tool.setuptools]
 packages = ["modules", "plugins", "ui"]
 py-modules = ["main", "server"]
+include-package-data = false  # only what is listed below, not all of MANIFEST.in
 
 [tool.setuptools.package-data]
-ui = ["*.html", "*.css", "*.js"]
+ui = ["*.html", "*.css", "*.js", "*.svg", "*.ico", "*.txt",
+      "frost/frost.css", "frost/frost-tokens.css", "frost/fonts/*", "frost/marks/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-v --tb=short"
+markers = ["slow: builds the package"]

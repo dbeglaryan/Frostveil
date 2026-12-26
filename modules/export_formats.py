@@ -1,5 +1,5 @@
 """
-Frostveil — Forensic export format converters.
+FrostVeil — Forensic export format converters.
 
 Converts artifact rows to industry-standard forensic interchange formats:
   - STIX 2.1 Bundle (JSON)
@@ -77,14 +77,14 @@ def export_stix(rows: list, output_path: str = "frostveil_stix.json", ioc_data: 
     """
     objects = []
 
-    # Frostveil identity
+    # FrostVeil identity
     identity = {
         "type": "identity",
         "spec_version": "2.1",
         "id": _FROSTVEIL_IDENTITY_ID,
         "created": "2025-01-01T00:00:00.000Z",
         "modified": "2025-01-01T00:00:00.000Z",
-        "name": "Frostveil Forensic Collector",
+        "name": "FrostVeil Forensic Collector",
         "identity_class": "system",
     }
     objects.append(identity)
@@ -166,8 +166,8 @@ def export_stix(rows: list, output_path: str = "frostveil_stix.json", ioc_data: 
                 "created": timestamp,
                 "modified": timestamp,
                 "created_by_ref": _FROSTVEIL_IDENTITY_ID,
-                "name": title or "Frostveil IOC",
-                "description": extra or f"IOC detected by Frostveil in {browser}",
+                "name": title or "FrostVeil IOC",
+                "description": extra or f"IOC detected by FrostVeil in {browser}",
                 "pattern": pattern,
                 "pattern_type": "stix",
                 "valid_from": timestamp,
@@ -326,8 +326,8 @@ def export_case(rows: list, output_path: str = "frostveil_case.json") -> str:
     investigation = {
         "@id": f"kb:{uuid.uuid5(_FROSTVEIL_NAMESPACE, 'investigation')}",
         "@type": "case-investigation:InvestigativeAction",
-        "uco-core:name": "Frostveil Browser Forensic Collection",
-        "uco-core:description": "Automated browser artifact extraction by Frostveil",
+        "uco-core:name": "FrostVeil Browser Forensic Collection",
+        "uco-core:description": "Automated browser artifact extraction by FrostVeil",
         "uco-core:createdBy": f"kb:{uuid.uuid5(_FROSTVEIL_NAMESPACE, 'frostveil-tool')}",
     }
     graph_objects.append(investigation)
@@ -336,7 +336,7 @@ def export_case(rows: list, output_path: str = "frostveil_case.json") -> str:
     tool = {
         "@id": f"kb:{uuid.uuid5(_FROSTVEIL_NAMESPACE, 'frostveil-tool')}",
         "@type": "uco-core:Tool",
-        "uco-core:name": "Frostveil",
+        "uco-core:name": "FrostVeil",
         "uco-core:version": utils.VERSION,
     }
     graph_objects.append(tool)
