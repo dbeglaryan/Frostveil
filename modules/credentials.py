@@ -69,9 +69,7 @@ def _extract_chromium_logins(browser, path, meta, rows):
         utils.record_issue("credentials", login_db, e)
 
 def _extract_firefox_logins(path, meta, rows):
-    if not path.is_dir():
-        return
-    for prof in path.glob("*.default*"):
+    for prof in utils.firefox_profiles(path):
         logins_file = prof / "logins.json"
         if not logins_file.exists():
             continue

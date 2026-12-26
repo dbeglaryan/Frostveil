@@ -288,7 +288,7 @@ def firefox_profiles(base: Path):
     """Every folder in base that holds Firefox data, whatever its name."""
     if not base.is_dir():
         return []
-    markers = ("places.sqlite", "prefs.js", "cookies.sqlite")
+    markers = ("places.sqlite", "prefs.js", "cookies.sqlite", "logins.json")
     try:
         return sorted(p for p in base.iterdir()
                       if p.is_dir() and any((p / m).exists() for m in markers))

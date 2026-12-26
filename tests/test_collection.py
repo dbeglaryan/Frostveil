@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import main
-from modules import bookmarks, engine, history, searches, utils
+from modules import bookmarks, cookies, credentials, engine, history, searches, utils
 
 WEBKIT_2026 = 13_412_000_000_000_000
 
@@ -162,6 +162,21 @@ def test_firefox_profiles_with_any_name_are_found(tmp_path):
     found = {Path(r["profile"]).name for r in history.extract("firefox", base, {})}
     assert found == {"ab12.default-release", "cd34.dev-edition-default", "ef56.work"}
     assert {Path(r["profile"]).name for r in bookmarks.extract("firefox", base, {})} == found
+
+
+def test_firefox_cookies_and_logins_are_read_from_profiles_with_any_name(tmp_path):
+    base = tmp_path / "Profiles"
+    for name in ("ab12.default-release", "ef56.work"):
+        (base / name).mkdir(parents=True)
+        con = sqlite3.connect(base / name / "cookies.sqlite")
+        con.execute("CREATE TABLE moz_cookies (host, name, value, path, expiry, isSecure, isHttpOnly, lastAccessed, sameSite)")
+        con.execute("INSERT INTO moz_cookies VALUES ('shop.example', 'theme', 'dark', '/', 0, 0, 0, 0, 0)")
+        con.commit()
+        con.close()
+        (base / name / "logins.json").write_text(json.dumps({"logins": [{"hostname": "https://shop.example"}]}), encoding="utf-8")
+    for reader in (cookies, credentials):
+        rows = reader.extract("firefox", base, {})
+        assert [Path(r["profile"]).name for r in rows] == ["ab12.default-release", "ef56.work"]
 
 
 # FV-042

@@ -74,8 +74,7 @@ def _extract_chromium_cookies(browser, path, meta, rows):
         utils.record_issue("cookies", ck, e)
 
 def _extract_firefox_cookies(path, meta, rows):
-    profs = path.glob("*.default*") if path.is_dir() else []
-    for prof in profs:
+    for prof in utils.firefox_profiles(path):
         ck = prof / "cookies.sqlite"
         tmp = utils.safe_copy(ck)
         if not tmp:
